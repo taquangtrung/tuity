@@ -9,7 +9,8 @@
 pub mod app;
 pub mod backend;
 pub mod runtime;
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod widgets;
 
 pub use tuirs_core as core;
