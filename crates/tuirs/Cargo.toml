@@ -18,3 +18,7 @@ tuirs-core.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "chat"
+test = true
