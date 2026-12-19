@@ -32,6 +32,10 @@ name = "context_menu"
 test = true
 
 [[example]]
+name = "inline_chat"
+test = true
+
+[[example]]
 name = "paragraph"
 test = true
 

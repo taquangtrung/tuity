@@ -33,6 +33,14 @@ pub trait Application {
         None
     }
 
+    /// The rows the app wants at `width` in an inline viewport, which
+    /// sizes the live region each frame; a fullscreen viewport ignores it.
+    /// Asked before each frame and again after drawing, so a measure that
+    /// follows what drawing committed settles within the frame.
+    fn measure(&self, _width: u16) -> u16 {
+        u16::MAX
+    }
+
     /// The theme the app draws with.
     fn theme(&self) -> Theme {
         Theme::dark()

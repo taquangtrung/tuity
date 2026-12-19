@@ -5,19 +5,20 @@
 //! terminal session and input reader; an async app drives a [`Driver`]
 //! from its own `select!` instead, so tuirs needs no async runtime.
 
-use std::io::{self, Stdout, Write};
+use std::io;
 use std::mem;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::app::{
-    Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay,
+    Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay, Theme,
 };
 use crate::backend::{
-    Input, InputReader, Screen, SessionOptions, TerminalError, TerminalSession,
-    color_depth_from_env, osc,
+    InlineOptions, InlineScreen, Input, InputReader, Screen, SessionOptions, Surface,
+    TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
 };
+use tuirs_core::cell::CellBuffer;
 
 // ========================================================================
 // Constants
@@ -25,6 +26,10 @@ use crate::backend::{
 
 /// The shortest time between two frames unless [`RunOptions`] says otherwise.
 pub const DEFAULT_FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+/// The passes a frame on a screen with scrollback makes at most for its
+/// height to settle.
+const DRAW_PASSES: usize = 2;
 
 /// How long the input thread waits for input before checking whether the
 /// loop is still listening.
@@ -41,6 +46,8 @@ pub struct RunOptions {
     pub frame_interval: Duration,
     /// The terminal features the session turns on.
     pub session: SessionOptions,
+    /// Where the app draws.
+    pub viewport: Viewport,
 }
 
 /// Posts messages to a running app from any thread.
@@ -52,7 +59,7 @@ pub struct Waker<M> {
 
 /// The loop's body, over an app and a screen.
 #[derive(Debug)]
-pub struct Driver<A: Application, W: Write> {
+pub struct Driver<A: Application, S: Surface> {
     /// The app.
     app: A,
     /// Counts presses into multi-clicks.
@@ -80,7 +87,9 @@ pub struct Driver<A: Application, W: Write> {
     /// The effects queued for after the next frame.
     queued: Vec<Effect>,
     /// The screen.
-    screen: Screen<W>,
+    screen: S,
+    /// Rows the app committed to scrollback while drawing.
+    scrollback: Vec<CellBuffer>,
     /// When the app asked to run next.
     wake: Option<Instant>,
     /// The effects written, when recorded.
@@ -132,10 +141,10 @@ impl Clock {
 // Driver Implementations
 // ========================================================================
 
-impl<A: Application, W: Write> Driver<A, W> {
+impl<A: Application, S: Surface> Driver<A, S> {
     /// A driver of `app` drawing on `screen` with time from `clock`, no
     /// two frames closer than `frame_interval`. The first turn draws.
-    pub fn new(app: A, screen: Screen<W>, clock: Clock, frame_interval: Duration) -> Self {
+    pub fn new(app: A, screen: S, clock: Clock, frame_interval: Duration) -> Self {
         Self {
             app,
             clicks: ClickCounter::new(),
@@ -151,6 +160,7 @@ impl<A: Application, W: Write> Driver<A, W> {
             record_effects: false,
             queued: Vec::new(),
             screen,
+            scrollback: Vec::new(),
             wake: None,
             written: Vec::new(),
         }
@@ -217,12 +227,12 @@ impl<A: Application, W: Write> Driver<A, W> {
     }
 
     /// The screen.
-    pub fn screen(&self) -> &Screen<W> {
+    pub fn screen(&self) -> &S {
         &self.screen
     }
 
     /// The screen, to change.
-    pub fn screen_mut(&mut self) -> &mut Screen<W> {
+    pub fn screen_mut(&mut self) -> &mut S {
         &mut self.screen
     }
 
@@ -252,15 +262,24 @@ impl<A: Application, W: Write> Driver<A, W> {
         self.dirty = true;
     }
 
-    /// Draws one frame at `now`.
+    /// Draws one frame at `now`. On a screen with scrollback the frame is
+    /// as tall as the app measures, and drawn a second time when drawing
+    /// changed the measure (a block it committed, a block that grew).
     fn draw(&mut self, now: Instant) -> Result<(), TerminalError> {
         let theme = self.app.theme();
-        let buffer = self.screen.begin_frame();
-        self.focus.begin_frame();
-        let mut frame = Frame::new(buffer, &mut self.overlay, &mut self.focus, now);
-        self.app.draw(&mut frame, &theme);
-        frame.finish();
-        self.focus.end_frame();
+        let width = self.screen.size().width;
+        let mut wanted = self.app.measure(width);
+        for _ in 0..DRAW_PASSES {
+            self.draw_pass(now, wanted, &theme);
+            let measured = self.app.measure(width);
+            if !self.screen.has_scrollback() || measured == wanted {
+                break;
+            }
+            wanted = measured;
+        }
+        for rows in mem::take(&mut self.scrollback) {
+            self.screen.commit(rows);
+        }
         self.screen.present()?;
         self.frames += 1;
         self.last_frame = Some(now);
@@ -271,6 +290,21 @@ impl<A: Application, W: Write> Driver<A, W> {
         self.absorb(state);
         self.wake = wake;
         Ok(())
+    }
+
+    /// Draws the app once into a frame `wanted` rows tall.
+    fn draw_pass(&mut self, now: Instant, wanted: u16, theme: &Theme) {
+        let scrollback = match self.screen.has_scrollback() {
+            true => Some(&mut self.scrollback),
+            false => None,
+        };
+        let buffer = self.screen.begin_frame(wanted);
+        self.focus.begin_frame();
+        let mut frame =
+            Frame::new(buffer, &mut self.overlay, &mut self.focus, now).with_scrollback(scrollback);
+        self.app.draw(&mut frame, theme);
+        frame.finish();
+        self.focus.end_frame();
     }
 
     /// Takes in what a handler asked for.
@@ -302,6 +336,20 @@ impl Default for RunOptions {
         Self {
             frame_interval: DEFAULT_FRAME_INTERVAL,
             session: SessionOptions::default(),
+            viewport: Viewport::Fullscreen,
+        }
+    }
+}
+
+impl RunOptions {
+    /// Options for an inline app: a live region of at most `max_rows`
+    /// below the prompt, on the main screen, with the mouse left to the
+    /// terminal.
+    pub fn inline(max_rows: u16) -> Self {
+        Self {
+            session: SessionOptions::inline(),
+            viewport: Viewport::Inline(InlineOptions { max_rows }),
+            ..Self::default()
         }
     }
 }
@@ -343,17 +391,41 @@ where
         sender: sender.clone(),
     });
     let session = TerminalSession::enter(options.session)?;
-    let screen = Screen::new(io::stdout(), session.size()?, color_depth_from_env());
-    let mut driver = Driver::new(app, screen, Clock::System, options.frame_interval);
+    let (size, depth) = (session.size()?, color_depth_from_env());
     spawn_input_thread(sender);
-    let result = run_loop(&mut driver, &receiver);
+    let app = match options.viewport {
+        Viewport::Inline(inline) => {
+            let screen = InlineScreen::new(io::stdout(), size, depth, inline);
+            run_driver(app, screen, options, &receiver)?
+        }
+        Viewport::Fullscreen => run_driver(
+            app,
+            Screen::new(io::stdout(), size, depth),
+            options,
+            &receiver,
+        )?,
+    };
     drop(session);
+    Ok(app)
+}
+
+/// Runs `app` on `screen` until it quits, leaves the screen, and returns
+/// the app.
+fn run_driver<A: Application, S: Surface>(
+    app: A,
+    screen: S,
+    options: RunOptions,
+    receiver: &Receiver<LoopEvent<A::Message>>,
+) -> Result<A, TerminalError> {
+    let mut driver = Driver::new(app, screen, Clock::System, options.frame_interval);
+    let result = run_loop(&mut driver, receiver);
+    driver.screen.leave()?;
     result.map(|()| driver.app)
 }
 
 /// Turns `driver` and feeds it events until the app quits.
-fn run_loop<A: Application>(
-    driver: &mut Driver<A, Stdout>,
+fn run_loop<A: Application, S: Surface>(
+    driver: &mut Driver<A, S>,
     receiver: &Receiver<LoopEvent<A::Message>>,
 ) -> Result<(), TerminalError> {
     while !driver.should_quit() {
@@ -427,9 +499,9 @@ fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
 mod tests {
     use tuirs_core::geometry::Size;
     use tuirs_core::style::ColorDepth;
+    use tuirs_core::text::{CachedBlock, Text, WrapMode, wrap};
 
     use super::*;
-    use crate::app::Theme;
 
     /// Counts what reached it; asks for a frame on every message and wakes
     /// at `wake_at` when set.
@@ -460,7 +532,7 @@ mod tests {
         }
     }
 
-    fn driver(start: Instant) -> Driver<Probe, Vec<u8>> {
+    fn driver(start: Instant) -> Driver<Probe, Screen<Vec<u8>>> {
         let screen = Screen::new(Vec::new(), Size::new(10, 3), ColorDepth::TrueColor);
         let mut driver = Driver::new(
             Probe::default(),
@@ -515,7 +587,11 @@ mod tests {
         let mut driver = Driver::new(probe, screen, Clock::Manual(start), Duration::ZERO);
         driver.turn().unwrap();
         driver.message(7);
-        assert_eq!(driver.turn().unwrap(), None, "the second frame asked for no wake");
+        assert_eq!(
+            driver.turn().unwrap(),
+            None,
+            "the second frame asked for no wake"
+        );
         driver.clock_mut().advance(Duration::from_secs(1));
         driver.turn().unwrap();
         assert_eq!(driver.frames_drawn(), 2);
@@ -578,5 +654,91 @@ mod tests {
         assert!(driver.screen().writer().is_empty(), "queued, not written");
         driver.turn().unwrap();
         assert!(String::from_utf8_lossy(driver.screen().writer()).contains("\x1b]0;hi"));
+    }
+
+    #[test]
+    fn test_application_measure_sets_the_live_region_height_each_frame() {
+        /// Wants as many rows as the last message said.
+        struct Tall(u16);
+        impl Application for Tall {
+            type Message = u16;
+            fn handle(&mut self, _input: &Input, _cx: &mut EventCx<'_>) {}
+            fn update(&mut self, rows: u16, cx: &mut EventCx<'_>) {
+                self.0 = rows;
+                cx.request_redraw();
+            }
+            fn draw(&mut self, _frame: &mut Frame<'_>, _theme: &Theme) {}
+            fn measure(&self, _width: u16) -> u16 {
+                self.0
+            }
+        }
+        let screen = InlineScreen::new(
+            Vec::new(),
+            Size::new(10, 20),
+            ColorDepth::TrueColor,
+            InlineOptions { max_rows: 8 },
+        );
+        let mut driver = Driver::new(
+            Tall(3),
+            screen,
+            Clock::Manual(Instant::now()),
+            Duration::ZERO,
+        );
+        driver.turn().unwrap();
+        assert_eq!(driver.screen().last_frame().size(), Size::new(10, 3));
+        driver.message(5);
+        driver.turn().unwrap();
+        assert_eq!(driver.screen().last_frame().size(), Size::new(10, 5));
+        driver.message(30);
+        driver.turn().unwrap();
+        assert_eq!(
+            driver.screen().last_frame().size(),
+            Size::new(10, 8),
+            "capped by the options"
+        );
+    }
+
+    #[test]
+    fn test_rows_committed_while_drawing_reach_the_scrollback_and_the_height_settles() {
+        /// Commits one line on its first frame and then wants one row.
+        struct Committer(bool);
+        impl Application for Committer {
+            type Message = ();
+            fn handle(&mut self, _input: &Input, _cx: &mut EventCx<'_>) {}
+            fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
+            fn draw(&mut self, frame: &mut Frame<'_>, _theme: &Theme) {
+                if !self.0 {
+                    let text = Text::raw("done");
+                    let layout = wrap(&text, 10, WrapMode::Word);
+                    self.0 = frame.commit(&CachedBlock { layout, text }, 0);
+                }
+            }
+            fn measure(&self, _width: u16) -> u16 {
+                match self.0 {
+                    true => 1,
+                    false => 4,
+                }
+            }
+        }
+        let screen = InlineScreen::new(
+            Vec::new(),
+            Size::new(10, 20),
+            ColorDepth::TrueColor,
+            InlineOptions { max_rows: 8 },
+        );
+        let mut driver = Driver::new(
+            Committer(false),
+            screen,
+            Clock::Manual(Instant::now()),
+            Duration::ZERO,
+        );
+        driver.turn().unwrap();
+        assert_eq!(driver.screen().committed_rows(), 1);
+        assert_eq!(
+            driver.screen().last_frame().size().height,
+            1,
+            "the second pass took the measure after the commit"
+        );
+        assert_eq!(driver.frames_drawn(), 1);
     }
 }

@@ -23,6 +23,7 @@ use tuirs_core::text::{BlockId, LayoutCache, LineOffset, RowCol, Text};
 
 use self::rows::RowIndex;
 pub use self::selection::{Granularity, Selection, TextPosition};
+use self::source::Tail;
 pub use self::source::TranscriptSource;
 use super::scroll_view::ScrollState;
 use crate::app::{EventCx, Frame, Lent, Response, Role, Theme, Widget, WidgetId};
@@ -52,6 +53,8 @@ pub struct Transcript {
     area: Rect,
     /// The wrapped blocks.
     cache: LayoutCache,
+    /// The leading blocks committed to scrollback, no longer shown.
+    committed: usize,
     /// Whether it has the keyboard.
     focused: bool,
     /// Its widget id.
@@ -127,7 +130,8 @@ impl<S: TranscriptSource> Widget for Lent<'_, Transcript, &S> {
     }
 
     fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) -> TranscriptResponse {
-        let response = self.widget.handle_input(self.model, input, cx);
+        let tail = self.widget.tail(self.model);
+        let response = self.widget.handle_input(&tail, input, cx);
         if !response.is_ignored() {
             cx.request_redraw();
         }
@@ -139,7 +143,7 @@ impl<S: TranscriptSource> Widget for Lent<'_, Transcript, &S> {
     }
 
     fn measure(&self, _width: u16, _theme: &Theme) -> usize {
-        self.widget.rows.total()
+        self.widget.content_rows()
     }
 
     fn set_focused(&mut self, focused: bool) {
@@ -165,6 +169,7 @@ impl Transcript {
         Self {
             area: Rect::default(),
             cache: LayoutCache::new(),
+            committed: 0,
             focused: false,
             id,
             ids: Vec::new(),
@@ -191,12 +196,18 @@ impl Transcript {
         &mut self.scroll
     }
 
+    /// The rows of the blocks it shows, gaps included, as of the last
+    /// draw: on a screen with scrollback, exactly the rows still live.
+    pub fn content_rows(&self) -> usize {
+        self.rows.total()
+    }
+
     /// The block and text position drawn at `point` last frame.
     pub fn hit_test(&self, point: Point) -> Option<BlockHit> {
         let position = self.position_at(point)?;
         Some(BlockHit {
             block: *self.ids.get(position.index)?,
-            index: position.index,
+            index: self.committed + position.index,
             offset: position.offset,
         })
     }
@@ -211,6 +222,7 @@ impl Transcript {
     /// The selected text, with rows that only wrapping split joined back
     /// and blocks separated by a newline.
     pub fn selected_text<S: TranscriptSource>(&self, source: &S) -> Option<String> {
+        let source = &self.tail(source);
         let selection = self.selection()?;
         let (start, end) = selection.ordered();
         let mut pieces = Vec::new();
@@ -245,6 +257,7 @@ impl Transcript {
         viewport: Size,
         theme: &Theme,
     ) {
+        let source = &self.tail(source);
         self.fit(source, viewport);
         let wanted = rows.saturating_add(usize::from(viewport.height));
         let mut filled = 0;
@@ -415,7 +428,9 @@ impl Transcript {
     // Drawing
     // --------------------------------------------------------------------
 
-    /// Draws the visible rows of `source` into `area`.
+    /// Draws the visible rows of `source` into `area`. On a screen with
+    /// scrollback it first commits the leading final blocks there, then
+    /// measures every block still shown, so [`Widget::measure`] is exact.
     fn draw_source(
         &mut self,
         source: &impl TranscriptSource,
@@ -426,7 +441,16 @@ impl Transcript {
         self.theme = *theme;
         self.area = area;
         frame.focus().register(self.id, area);
+        if frame.has_scrollback() {
+            self.commit_finished(source, frame, area.width, theme);
+        }
+        let source = &self.tail(source);
         self.fit(source, area.size());
+        if frame.has_scrollback() {
+            for index in 0..source.len() {
+                self.measure_block(source, index, theme);
+            }
+        }
         self.layout(source, area.height, theme);
         self.visible.clear();
         let Some((mut index, mut row)) = self.rows.find(self.scroll.offset()) else {
@@ -450,6 +474,35 @@ impl Transcript {
             row = 0;
         }
         self.scroll.set_extent(self.rows.total(), area.height);
+    }
+
+    /// Commits the leading final blocks of `source` not yet committed to
+    /// `frame`'s scrollback, wrapped to `width`.
+    fn commit_finished(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        width: u16,
+        theme: &Theme,
+    ) {
+        while self.committed < source.len() && source.is_final(self.committed) {
+            let index = self.committed;
+            let block =
+                self.cache
+                    .get_or_build(source.id(index), source.version(index), width, |width| {
+                        source.build(index, width, theme)
+                    });
+            frame.commit(block, source.gap(index));
+            self.committed += 1;
+        }
+    }
+
+    /// The blocks of `source` not committed to scrollback.
+    fn tail<'a, S: TranscriptSource>(&self, source: &'a S) -> Tail<'a, S> {
+        Tail {
+            source,
+            start: self.committed,
+        }
     }
 
     /// Draws visual row `row` of block `index` into the one-row `area`.
@@ -756,9 +809,10 @@ mod tests {
     use crate::app::{EventState, FocusTree, Overlay};
     use crate::backend::{ButtonInput, PointerMove};
 
-    /// Blocks of text, counting the builds.
+    /// Blocks of text, counting the builds; the first `finals` are final.
     struct Blocks {
         builds: Cell<usize>,
+        finals: usize,
         items: Vec<(u64, u64, String)>,
     }
 
@@ -769,6 +823,7 @@ mod tests {
                 .collect();
             Self {
                 builds: Cell::new(0),
+                finals: 0,
                 items,
             }
         }
@@ -790,6 +845,10 @@ mod tests {
         fn build(&self, index: usize, _width: u16, _theme: &Theme) -> Text {
             self.builds.set(self.builds.get() + 1);
             Text::raw(self.items[index].2.clone())
+        }
+
+        fn is_final(&self, index: usize) -> bool {
+            index < self.finals
         }
     }
 
@@ -826,6 +885,33 @@ mod tests {
             (0..self.buffer.size().height)
                 .map(|y| self.buffer.row_text(y).trim_end().to_owned())
                 .collect()
+        }
+
+        /// Draws on a screen with scrollback; returns the live rows and
+        /// the first row of each committed buffer.
+        fn draw_inline(&mut self, source: &Blocks) -> (Vec<String>, Vec<String>) {
+            self.buffer.clear();
+            let mut scrollback = Vec::new();
+            let mut frame = Frame::new(
+                &mut self.buffer,
+                &mut self.overlay,
+                &mut self.focus,
+                Instant::now(),
+            )
+            .with_scrollback(Some(&mut scrollback));
+            let area = frame.area();
+            self.transcript
+                .lend(source)
+                .draw(&mut frame, area, &Theme::dark());
+            frame.finish();
+            let live = (0..self.buffer.size().height)
+                .map(|y| self.buffer.row_text(y).trim_end().to_owned())
+                .collect();
+            let committed = scrollback
+                .iter()
+                .map(|rows| rows.row_text(0).trim_end().to_owned())
+                .collect();
+            (live, committed)
         }
 
         fn resize(&mut self, size: Size) {
@@ -989,5 +1075,50 @@ mod tests {
         source.items[99].2.push_str(" tail");
         let rows = harness.draw(&source);
         assert_eq!(rows[2..], ["block 99 says hello", "tail"]);
+    }
+
+    #[test]
+    fn test_block_marked_final_is_committed_once_and_leaves_the_live_region() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(3);
+        source.finals = 1;
+        let (live, committed) = harness.draw_inline(&source);
+        assert_eq!(committed, ["block 0 says hello"]);
+        assert_eq!(live[..2], ["block 1 says hello", "block 2 says hello"]);
+        let (live, committed) = harness.draw_inline(&source);
+        assert!(committed.is_empty(), "committed once");
+        assert!(!live.iter().any(|row| row.contains("block 0")), "{live:?}");
+        assert_eq!(
+            harness.transcript.lend(&source).measure(30, &Theme::dark()),
+            2
+        );
+        let hit = harness.transcript.hit_test(Point::new(0, 0)).unwrap();
+        assert_eq!(hit.index, 1, "indices stay the source's");
+    }
+
+    #[test]
+    fn test_streaming_block_stays_live_until_marked_final() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(2);
+        source.finals = 1;
+        harness.draw_inline(&source);
+        source.items[1].1 += 1;
+        source.items[1].2.push_str(" and more");
+        let (live, committed) = harness.draw_inline(&source);
+        assert!(committed.is_empty(), "still streaming");
+        assert_eq!(live[0], "block 1 says hello and more");
+        source.finals = 2;
+        let (live, committed) = harness.draw_inline(&source);
+        assert_eq!(committed, ["block 1 says hello and more"]);
+        assert!(live.iter().all(String::is_empty), "{live:?}");
+    }
+
+    #[test]
+    fn test_fullscreen_frame_never_commits_final_blocks() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(2);
+        source.finals = 2;
+        let rows = harness.draw(&source);
+        assert_eq!(rows[..2], ["block 0 says hello", "block 1 says hello"]);
     }
 }

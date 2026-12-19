@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use tuirs::app::{FocusTree, Frame, Overlay, Theme, Widget, WidgetId};
-use tuirs::backend::Screen;
+use tuirs::backend::{Screen, Surface};
 use tuirs::widgets::{Transcript, TranscriptSource};
 use tuirs_core::geometry::Size;
 use tuirs_core::style::{Attributes, Color, ColorDepth, Style};
@@ -83,7 +83,7 @@ impl TuirsPath {
 
     /// Draws the transcript once into the screen's back buffer.
     fn draw(&mut self, source: &Blocks<'_>) {
-        let buffer = self.screen.begin_frame();
+        let buffer = self.screen.begin_frame(0);
         self.focus.begin_frame();
         let mut frame = Frame::new(buffer, &mut self.overlay, &mut self.focus, Instant::now());
         let area = frame.area();

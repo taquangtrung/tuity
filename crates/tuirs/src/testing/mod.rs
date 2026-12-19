@@ -13,20 +13,26 @@ use tuirs_core::style::ColorDepth;
 use tuirs_core::text::width;
 
 use crate::app::{Application, Effect, FocusTree, Frame, Overlay, Theme, Widget};
-use crate::backend::{ButtonInput, Input, PointerButton, PointerMove, Screen, WheelInput};
+use crate::backend::{
+    ButtonInput, InlineOptions, InlineScreen, Input, PointerButton, PointerMove, Screen, Surface,
+    WheelInput,
+};
 use crate::runtime::{Clock, Driver};
 
 // ========================================================================
 // Data Structures
 // ========================================================================
 
-/// An app running on an in-memory screen, driven by the test.
+/// An app running on an in-memory screen, driven by the test: fullscreen
+/// by default, or inline from [`TestWindow::inline`].
 #[derive(Debug)]
-pub struct TestWindow<A: Application> {
+pub struct TestWindow<A: Application, S: Surface<Writer = Vec<u8>> = Screen<Vec<u8>>> {
     /// The loop, drawing every frame asked for at once.
-    driver: Driver<A, Vec<u8>>,
+    driver: Driver<A, S>,
     /// The effects written so far and not yet taken.
     effects: Vec<Effect>,
+    /// The bytes written so far and not yet taken.
+    output: Vec<u8>,
 }
 
 // ========================================================================
@@ -34,14 +40,38 @@ pub struct TestWindow<A: Application> {
 // ========================================================================
 
 impl<A: Application> TestWindow<A> {
-    /// `app` on a screen of `size`, its first frame drawn.
+    /// `app` on a fullscreen terminal of `size`, its first frame drawn.
     pub fn new(app: A, size: Size) -> Self {
-        let screen = Screen::new(Vec::new(), size, ColorDepth::TrueColor);
+        Self::on(app, Screen::new(Vec::new(), size, ColorDepth::TrueColor))
+    }
+}
+
+impl<A: Application> TestWindow<A, InlineScreen<Vec<u8>>> {
+    /// `app` in an inline viewport of a terminal of `size`, its first
+    /// frame drawn. [`TestWindow::frame`] is the live region; what was
+    /// committed to scrollback is in [`TestWindow::take_output`].
+    pub fn inline(app: A, size: Size, options: InlineOptions) -> Self {
+        Self::on(
+            app,
+            InlineScreen::new(Vec::new(), size, ColorDepth::TrueColor, options),
+        )
+    }
+
+    /// The rows committed to scrollback so far.
+    pub fn committed_rows(&self) -> usize {
+        self.driver.screen().committed_rows()
+    }
+}
+
+impl<A: Application, S: Surface<Writer = Vec<u8>>> TestWindow<A, S> {
+    /// `app` on `screen`, its first frame drawn.
+    fn on(app: A, screen: S) -> Self {
         let mut driver = Driver::new(app, screen, Clock::Manual(Instant::now()), Duration::ZERO);
         driver.record_effects();
         let mut window = Self {
             driver,
             effects: Vec::new(),
+            output: Vec::new(),
         };
         window.settle();
         window
@@ -166,6 +196,11 @@ impl<A: Application> TestWindow<A> {
         self.frame().cursor()
     }
 
+    /// The bytes written to the terminal since the last call.
+    pub fn take_output(&mut self) -> Vec<u8> {
+        mem::take(&mut self.output)
+    }
+
     /// The effects written since the last call.
     pub fn effects(&mut self) -> Vec<Effect> {
         mem::take(&mut self.effects)
@@ -194,7 +229,8 @@ impl<A: Application> TestWindow<A> {
                 break;
             }
         }
-        self.driver.screen_mut().writer_mut().clear();
+        let written = mem::take(self.driver.screen_mut().writer_mut());
+        self.output.extend(written);
         self.effects.extend(self.driver.take_written());
     }
 }

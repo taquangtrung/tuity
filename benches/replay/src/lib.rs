@@ -270,6 +270,7 @@ pub(crate) fn item_rows(item: &Item) -> impl Iterator<Item = (RowKind, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use tuirs::backend::Surface;
     use tuirs_core::text::width;
 
     use super::*;

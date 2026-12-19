@@ -13,19 +13,20 @@ use tuirs_core::style::{Attributes, Color, ColorDepth, Style, UnderlineStyle};
 
 use super::error::TerminalError;
 use super::osc::{hyperlink_close, hyperlink_open};
+use super::surface::Surface;
 
 // ========================================================================
 // Constants
 // ========================================================================
 
 /// Starts synchronized output (DEC mode 2026).
-const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
+pub(super) const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
 
 /// Ends synchronized output.
-const SYNC_END: &[u8] = b"\x1b[?2026l";
+pub(super) const SYNC_END: &[u8] = b"\x1b[?2026l";
 
 /// Hides the cursor.
-const CURSOR_HIDE: &[u8] = b"\x1b[?25l";
+pub(super) const CURSOR_HIDE: &[u8] = b"\x1b[?25l";
 
 /// Shows the cursor.
 const CURSOR_SHOW: &[u8] = b"\x1b[?25h";
@@ -34,7 +35,7 @@ const CURSOR_SHOW: &[u8] = b"\x1b[?25h";
 const CLEAR_SCREEN: &[u8] = b"\x1b[H\x1b[2J";
 
 /// Resets every SGR attribute.
-const SGR_RESET: &[u8] = b"\x1b[0m";
+pub(super) const SGR_RESET: &[u8] = b"\x1b[0m";
 
 /// The SGR codes of the attributes, in the order they are written.
 const ATTRIBUTE_CODES: [(Attributes, u8); 6] = [
@@ -144,25 +145,22 @@ impl<W: Write> Screen<W> {
         }
     }
 
-    /// The size in cells.
-    pub fn size(&self) -> Size {
-        self.back.size()
-    }
-
     /// The whole screen as a rect at the origin.
     pub fn area(&self) -> Rect {
         self.back.area()
     }
+}
 
-    /// The buffer the next frame is drawn into; cleared on each call.
-    pub fn begin_frame(&mut self) -> &mut CellBuffer {
+impl<W: Write> Surface for Screen<W> {
+    type Writer = W;
+
+    /// The whole screen, whatever `wanted_rows` says.
+    fn begin_frame(&mut self, _wanted_rows: u16) -> &mut CellBuffer {
         self.back.clear();
         &mut self.back
     }
 
-    /// Diffs the drawn frame against the last, writes the changes, then
-    /// swaps, so the drawn frame becomes [`Screen::last_frame`].
-    pub fn present(&mut self) -> Result<(), TerminalError> {
+    fn present(&mut self) -> Result<(), TerminalError> {
         let mut out = Vec::new();
         let repaint = self.invalidated;
         let runs: Vec<Run<'_>> = match repaint {
@@ -175,11 +173,11 @@ impl<W: Write> Screen<W> {
             if repaint {
                 out.extend_from_slice(CLEAR_SCREEN);
             }
-            write_runs(&mut out, &runs, &self.back, self.depth);
-            write_cursor(&mut out, self.back.cursor());
+            write_runs(&mut out, &runs, &self.back, self.depth, write_move);
+            write_cursor(&mut out, self.back.cursor(), write_move);
             out.extend_from_slice(SYNC_END);
         } else {
-            write_cursor(&mut out, self.back.cursor());
+            write_cursor(&mut out, self.back.cursor(), write_move);
         }
         self.writer.write_all(&out)?;
         self.writer.flush()?;
@@ -188,39 +186,35 @@ impl<W: Write> Screen<W> {
         Ok(())
     }
 
-    /// The last frame written: what the terminal shows, for selection and
-    /// copy.
-    pub fn last_frame(&self) -> &CellBuffer {
+    fn last_frame(&self) -> &CellBuffer {
         &self.front
     }
 
-    /// Changes the size to `size` and repaints every cell on the next present.
-    pub fn resize(&mut self, size: Size) {
+    fn size(&self) -> Size {
+        self.back.size()
+    }
+
+    fn resize(&mut self, size: Size) {
         self.back.resize(size);
         self.front.resize(size);
         self.invalidated = true;
     }
 
-    /// Forces the next present to repaint every cell, after something
-    /// outside the screen (an external editor) drew on the terminal.
-    pub fn invalidate(&mut self) {
+    fn invalidate(&mut self) {
         self.invalidated = true;
     }
 
-    /// Writes bytes outside the cell grid (title, OSC 52, notifications).
-    pub fn write_raw(&mut self, bytes: &[u8]) -> Result<(), TerminalError> {
+    fn write_raw(&mut self, bytes: &[u8]) -> Result<(), TerminalError> {
         self.writer.write_all(bytes)?;
         self.writer.flush()?;
         Ok(())
     }
 
-    /// The writer the screen writes to.
-    pub fn writer(&self) -> &W {
+    fn writer(&self) -> &W {
         &self.writer
     }
 
-    /// The writer the screen writes to, to change.
-    pub fn writer_mut(&mut self) -> &mut W {
+    fn writer_mut(&mut self) -> &mut W {
         &mut self.writer
     }
 }
@@ -229,13 +223,20 @@ impl<W: Write> Screen<W> {
 // Functions
 // ========================================================================
 
-/// Writes `runs` to `out` as cursor moves and styled text, starting a new
-/// SGR only where the style changes and a new hyperlink only where the link
-/// does, with the URLs from `frame`; closes the link and resets after.
-fn write_runs(out: &mut Vec<u8>, runs: &[Run<'_>], frame: &CellBuffer, depth: ColorDepth) {
+/// Writes `runs` to `out` as cursor moves (made by `move_to`) and styled
+/// text, starting a new SGR only where the style changes and a new
+/// hyperlink only where the link does, with the URLs from `frame`; closes
+/// the link and resets after.
+pub(super) fn write_runs(
+    out: &mut Vec<u8>,
+    runs: &[Run<'_>],
+    frame: &CellBuffer,
+    depth: ColorDepth,
+    mut move_to: impl FnMut(&mut Vec<u8>, u16, u16),
+) {
     let mut pen = Pen::default();
     for run in runs {
-        write_move(out, run.x, run.y);
+        move_to(out, run.x, run.y);
         for cell in run.cells {
             pen.write_cell(out, cell, frame, depth);
         }
@@ -249,7 +250,7 @@ fn write_runs(out: &mut Vec<u8>, runs: &[Run<'_>], frame: &CellBuffer, depth: Co
 }
 
 /// Writes the cursor move to column `x`, row `y` (CUP, 1-based).
-fn write_move(out: &mut Vec<u8>, x: u16, y: u16) {
+pub(super) fn write_move(out: &mut Vec<u8>, x: u16, y: u16) {
     out.extend_from_slice(format!("\x1b[{};{}H", u32::from(y) + 1, u32::from(x) + 1).as_bytes());
 }
 
@@ -308,13 +309,18 @@ fn color_code(color: Color, offset: u8) -> Option<String> {
     }
 }
 
-/// Writes the cursor: moved and shown in its shape, or left hidden.
-fn write_cursor(out: &mut Vec<u8>, cursor: Option<Cursor>) {
+/// Writes the cursor: moved (by `move_to`) and shown in its shape, or left
+/// hidden.
+pub(super) fn write_cursor(
+    out: &mut Vec<u8>,
+    cursor: Option<Cursor>,
+    move_to: impl FnOnce(&mut Vec<u8>, u16, u16),
+) {
     let Some(cursor) = cursor else {
         out.extend_from_slice(CURSOR_HIDE);
         return;
     };
-    write_move(out, cursor.position.x, cursor.position.y);
+    move_to(out, cursor.position.x, cursor.position.y);
     let shape = match cursor.shape {
         CursorShape::Bar => SHAPE_BAR,
         CursorShape::Block => SHAPE_BLOCK,
@@ -344,7 +350,7 @@ mod tests {
     }
 
     fn draw(screen: &mut Screen<Vec<u8>>, rows: &[&str], style: Style) {
-        let frame = screen.begin_frame();
+        let frame = screen.begin_frame(0);
         for (y, row) in (0..).zip(rows) {
             frame.set_str(Rect::new(0, y, frame.size().width, 1), row, style);
         }
@@ -392,7 +398,7 @@ mod tests {
     #[test]
     fn test_linked_cells_are_bracketed_by_one_hyperlink_and_closed_after() {
         let mut screen = screen(6, 1);
-        let frame = screen.begin_frame();
+        let frame = screen.begin_frame(0);
         let link = frame.insert_link("https://a.example");
         frame.set_str(Rect::new(0, 0, 6, 1), "go", Style::new().link(link));
         frame.set_str(Rect::new(2, 0, 4, 1), "!", Style::new());
@@ -411,7 +417,7 @@ mod tests {
     #[test]
     fn test_link_still_open_at_the_end_of_the_frame_is_closed() {
         let mut screen = screen(2, 1);
-        let frame = screen.begin_frame();
+        let frame = screen.begin_frame(0);
         let link = frame.insert_link("https://a.example");
         frame.set_str(Rect::new(0, 0, 2, 1), "ab", Style::new().link(link));
         screen.present().unwrap();
@@ -436,7 +442,7 @@ mod tests {
         draw(&mut screen, &["hi"], Style::new());
         screen.present().unwrap();
         assert_eq!(screen.last_frame().row_text(0), "hi  ");
-        screen.begin_frame();
+        screen.begin_frame(0);
         assert_eq!(
             screen.last_frame().row_text(0),
             "hi  ",
@@ -461,7 +467,7 @@ mod tests {
     #[test]
     fn test_wide_cluster_is_written_once_and_cursor_is_shown_in_its_shape() {
         let mut screen = screen(4, 1);
-        let frame = screen.begin_frame();
+        let frame = screen.begin_frame(0);
         frame.set_str(Rect::new(0, 0, 4, 1), "漢a", Style::new());
         frame.set_cursor(Some(Cursor {
             position: Point::new(3, 0),

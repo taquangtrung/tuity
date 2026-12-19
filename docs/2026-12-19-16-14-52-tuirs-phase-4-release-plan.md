@@ -23,7 +23,7 @@
 | + | `docs/guide/*.md` | Getting started, widget contract, transcript, testing, migrating from ratatui |
 | + | `.github/workflows/ci.yml` | Linux, macOS, Windows; MSRV job |
 
-## T1: Inline screen
+## [x] T1: Inline screen
 
 `crates/tuirs/src/backend/inline.rs`, `backend/session.rs`
 
@@ -77,7 +77,7 @@
 
 4. run → **PASS**
 
-## T2: Runtime and transcript in inline mode
+## [x] T2: Runtime and transcript in inline mode
 
 `crates/tuirs/src/runtime/mod.rs`, `widgets/transcript/mod.rs`
 

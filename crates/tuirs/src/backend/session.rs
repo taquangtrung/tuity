@@ -97,6 +97,25 @@ pub enum MouseMode {
     Off,
 }
 
+/// Where an app draws.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum Viewport {
+    /// The whole terminal, on the alternate screen.
+    #[default]
+    Fullscreen,
+    /// A live region below the shell's prompt, with finished rows left in
+    /// the terminal's own scrollback.
+    Inline(InlineOptions),
+}
+
+/// How an inline viewport is bounded.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct InlineOptions {
+    /// The most rows the live region takes, whatever the app asks for.
+    pub max_rows: u16,
+}
+
 /// An open terminal session. Dropping it restores the terminal.
 #[derive(Debug)]
 pub struct TerminalSession {
@@ -117,6 +136,18 @@ impl Default for SessionOptions {
             focus_events: true,
             kitty_keyboard: true,
             mouse: MouseMode::ButtonsAndDrag,
+        }
+    }
+}
+
+impl SessionOptions {
+    /// An inline session: the main screen, and the mouse left to the
+    /// terminal so its own selection and scrollback keep working.
+    pub fn inline() -> Self {
+        Self {
+            alternate_screen: false,
+            mouse: MouseMode::Off,
+            ..Self::default()
         }
     }
 }

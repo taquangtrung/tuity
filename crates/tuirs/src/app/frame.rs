@@ -10,7 +10,7 @@
 use std::time::Instant;
 
 use tuirs_core::cell::{Cell, CellBuffer, Cursor};
-use tuirs_core::geometry::{Point, Rect};
+use tuirs_core::geometry::{Point, Rect, Size};
 use tuirs_core::link::LinkId;
 use tuirs_core::style::Style;
 use tuirs_core::text::{CachedBlock, Line, TextLayout};
@@ -37,6 +37,8 @@ pub struct Frame<'a> {
     now: Instant,
     /// The overlay layer.
     overlay: &'a mut Overlay,
+    /// Where committed rows go, when the screen has scrollback.
+    scrollback: Option<&'a mut Vec<CellBuffer>>,
 }
 
 /// The layer drawn above the base: its cells and which of them were drawn.
@@ -70,7 +72,43 @@ impl<'a> Frame<'a> {
             in_overlay: false,
             now,
             overlay,
+            scrollback: None,
         }
+    }
+
+    /// The frame, committing rows to `scrollback` when given one.
+    pub fn with_scrollback(mut self, scrollback: Option<&'a mut Vec<CellBuffer>>) -> Self {
+        self.scrollback = scrollback;
+        self
+    }
+
+    /// Whether rows can be committed to the terminal's scrollback: the
+    /// screen is inline.
+    pub fn has_scrollback(&self) -> bool {
+        self.scrollback.is_some()
+    }
+
+    /// Commits every row of `block` and `gap` blank rows after it to the
+    /// terminal's scrollback, at the frame's width, above the live region.
+    /// Committed rows are never drawn again. Returns `false`, committing
+    /// nothing, when the screen has no scrollback.
+    pub fn commit(&mut self, block: &CachedBlock, gap: u16) -> bool {
+        let Some(scrollback) = self.scrollback.as_deref_mut() else {
+            return false;
+        };
+        let rows = block.layout.rows().len() + usize::from(gap);
+        let height = u16::try_from(rows).unwrap_or(u16::MAX);
+        let mut buffer = CellBuffer::new(Size::new(self.base.size().width, height));
+        for y in 0..height {
+            let area = Rect::new(0, y, buffer.size().width, 1);
+            let mut x = 0;
+            for (piece, style) in layout_row_pieces(block, usize::from(y)) {
+                let rest = Rect::new(x, y, area.right().saturating_sub(x), 1);
+                x += buffer.set_str(rest, piece, style);
+            }
+        }
+        scrollback.push(buffer);
+        true
     }
 
     /// The whole drawable area: the clip.
@@ -133,25 +171,10 @@ impl<'a> Frame<'a> {
 
     /// Draws visual row `row` of `block` along the top row of `area`.
     pub fn draw_layout_row(&mut self, area: Rect, block: &CachedBlock, row: usize) -> u16 {
-        let layout: &TextLayout = &block.layout;
-        let Some(layout_row) = layout.rows().get(row) else {
-            return 0;
-        };
-        let Some(line) = block.text.lines.get(layout_row.line) else {
-            return 0;
-        };
         let mut x = area.x;
-        let mut start = 0;
-        for span in &line.spans {
-            let end = start + span.content.len();
-            let from = start.max(layout_row.range.start);
-            let to = end.min(layout_row.range.end);
-            if from < to {
-                let piece = &span.content[from - start..to - start];
-                let rest = Rect::new(x, area.y, area.right().saturating_sub(x), 1);
-                x += self.draw_str(rest, piece, line.style.patch(span.style));
-            }
-            start = end;
+        for (piece, style) in layout_row_pieces(block, row) {
+            let rest = Rect::new(x, area.y, area.right().saturating_sub(x), 1);
+            x += self.draw_str(rest, piece, style);
         }
         x - area.x
     }
@@ -284,6 +307,37 @@ impl Overlay {
             }
         }
     }
+}
+
+// ========================================================================
+// Functions
+// ========================================================================
+
+/// The pieces of text visual row `row` of `block` draws, left to right,
+/// each with its style; none past the layout's end.
+fn layout_row_pieces(block: &CachedBlock, row: usize) -> Vec<(&str, Style)> {
+    let layout: &TextLayout = &block.layout;
+    let Some(layout_row) = layout.rows().get(row) else {
+        return Vec::new();
+    };
+    let Some(line) = block.text.lines.get(layout_row.line) else {
+        return Vec::new();
+    };
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    for span in &line.spans {
+        let end = start + span.content.len();
+        let from = start.max(layout_row.range.start);
+        let to = end.min(layout_row.range.end);
+        if from < to {
+            pieces.push((
+                &span.content[from - start..to - start],
+                line.style.patch(span.style),
+            ));
+        }
+        start = end;
+    }
+    pieces
 }
 
 // ========================================================================
