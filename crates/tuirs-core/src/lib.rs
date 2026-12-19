@@ -10,6 +10,7 @@ pub mod fuzzy;
 pub mod geometry;
 pub mod key;
 pub mod line_edit;
+pub mod link;
 pub mod list;
 pub mod motion;
 pub mod scroll;

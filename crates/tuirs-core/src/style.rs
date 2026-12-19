@@ -1,11 +1,13 @@
-//! How a cell is drawn: its [`Color`]s, its on-or-off [`Attributes`], and
-//! its [`UnderlineStyle`], together a [`Style`].
+//! How a cell is drawn: its [`Color`]s, its on-or-off [`Attributes`], its
+//! [`UnderlineStyle`], and its hyperlink, together a [`Style`].
 //!
 //! A [`Style`] leaves any field unset that it does not care about, so
 //! [`Style::patch`] can lay one style over another: the span's style over
 //! its line's, a selection over a span.
 
 use std::ops::BitOr;
+
+use crate::link::LinkId;
 
 // ========================================================================
 // Constants
@@ -66,6 +68,8 @@ pub struct Style {
     pub bg: Option<Color>,
     /// The glyph's colour.
     pub fg: Option<Color>,
+    /// The hyperlink the cell is part of.
+    pub link: Option<LinkId>,
     /// Whether and how the cell is underlined.
     pub underline: Option<UnderlineStyle>,
 }
@@ -227,6 +231,7 @@ impl Style {
             attributes: Attributes::NONE,
             bg: None,
             fg: None,
+            link: None,
             underline: None,
         }
     }
@@ -249,6 +254,12 @@ impl Style {
         self
     }
 
+    /// This style as part of the hyperlink `link`.
+    pub const fn link(mut self, link: LinkId) -> Self {
+        self.link = Some(link);
+        self
+    }
+
     /// This style underlined as `underline`.
     pub const fn underlined(mut self, underline: UnderlineStyle) -> Self {
         self.underline = Some(underline);
@@ -267,6 +278,10 @@ impl Style {
             fg: match other.fg {
                 Some(fg) => Some(fg),
                 None => self.fg,
+            },
+            link: match other.link {
+                Some(link) => Some(link),
+                None => self.link,
             },
             underline: match other.underline {
                 Some(underline) => Some(underline),

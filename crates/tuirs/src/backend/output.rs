@@ -8,9 +8,11 @@ use std::mem;
 
 use tuirs_core::cell::{Cell, CellBuffer, CellWidth, Cursor, CursorShape, Run};
 use tuirs_core::geometry::{Rect, Size};
+use tuirs_core::link::LinkId;
 use tuirs_core::style::{Attributes, Color, ColorDepth, Style, UnderlineStyle};
 
 use super::error::TerminalError;
+use super::osc::{hyperlink_close, hyperlink_open};
 
 // ========================================================================
 // Constants
@@ -80,6 +82,51 @@ pub struct Screen<W: Write> {
     writer: W,
 }
 
+/// What the terminal is drawing with as runs are written.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pen {
+    /// The open hyperlink.
+    link: Option<LinkId>,
+    /// The style last set, or `None` before the first SGR.
+    style: Option<Style>,
+}
+
+// ========================================================================
+// Pen Implementations
+// ========================================================================
+
+impl Pen {
+    /// Writes one cell, preceded by a hyperlink change and an SGR where its
+    /// link or style differs from the pen's. A continuation cell writes
+    /// nothing: its wide cell drew it.
+    fn write_cell(
+        &mut self,
+        out: &mut Vec<u8>,
+        cell: &Cell,
+        frame: &CellBuffer,
+        depth: ColorDepth,
+    ) {
+        if cell.width == CellWidth::Continuation {
+            return;
+        }
+        let link = cell.style.link.filter(|id| frame.link_url(*id).is_some());
+        if self.link != link {
+            if self.link.is_some() {
+                out.extend_from_slice(&hyperlink_close());
+            }
+            if let Some(url) = link.and_then(|id| frame.link_url(id)) {
+                out.extend_from_slice(&hyperlink_open(url));
+            }
+            self.link = link;
+        }
+        if self.style != Some(cell.style) {
+            write_sgr(out, cell.style, depth);
+            self.style = Some(cell.style);
+        }
+        out.extend_from_slice(cell.symbol.to_string().as_bytes());
+    }
+}
+
 // ========================================================================
 // Screen Implementations
 // ========================================================================
@@ -128,7 +175,7 @@ impl<W: Write> Screen<W> {
             if repaint {
                 out.extend_from_slice(CLEAR_SCREEN);
             }
-            write_runs(&mut out, &runs, self.depth);
+            write_runs(&mut out, &runs, &self.back, self.depth);
             write_cursor(&mut out, self.back.cursor());
             out.extend_from_slice(SYNC_END);
         } else {
@@ -183,31 +230,22 @@ impl<W: Write> Screen<W> {
 // ========================================================================
 
 /// Writes `runs` to `out` as cursor moves and styled text, starting a new
-/// SGR only where the style changes, and resets the style after.
-fn write_runs(out: &mut Vec<u8>, runs: &[Run<'_>], depth: ColorDepth) {
-    let mut current: Option<Style> = None;
+/// SGR only where the style changes and a new hyperlink only where the link
+/// does, with the URLs from `frame`; closes the link and resets after.
+fn write_runs(out: &mut Vec<u8>, runs: &[Run<'_>], frame: &CellBuffer, depth: ColorDepth) {
+    let mut pen = Pen::default();
     for run in runs {
         write_move(out, run.x, run.y);
         for cell in run.cells {
-            write_cell(out, cell, &mut current, depth);
+            pen.write_cell(out, cell, frame, depth);
         }
     }
-    if current.is_some() {
+    if pen.link.is_some() {
+        out.extend_from_slice(&hyperlink_close());
+    }
+    if pen.style.is_some() {
         out.extend_from_slice(SGR_RESET);
     }
-}
-
-/// Writes one cell, preceded by an SGR when its style differs from
-/// `current`. A continuation cell writes nothing: its wide cell drew it.
-fn write_cell(out: &mut Vec<u8>, cell: &Cell, current: &mut Option<Style>, depth: ColorDepth) {
-    if cell.width == CellWidth::Continuation {
-        return;
-    }
-    if *current != Some(cell.style) {
-        write_sgr(out, cell.style, depth);
-        *current = Some(cell.style);
-    }
-    out.extend_from_slice(cell.symbol.to_string().as_bytes());
 }
 
 /// Writes the cursor move to column `x`, row `y` (CUP, 1-based).
@@ -349,6 +387,36 @@ mod tests {
             !bytes.contains("abc") && !bytes.contains("ghi"),
             "{bytes:?}"
         );
+    }
+
+    #[test]
+    fn test_linked_cells_are_bracketed_by_one_hyperlink_and_closed_after() {
+        let mut screen = screen(6, 1);
+        let frame = screen.begin_frame();
+        let link = frame.insert_link("https://a.example");
+        frame.set_str(Rect::new(0, 0, 6, 1), "go", Style::new().link(link));
+        frame.set_str(Rect::new(2, 0, 4, 1), "!", Style::new());
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        let open = "\x1b]8;;https://a.example\x1b\\";
+        let close = "\x1b]8;;\x1b\\";
+        assert_eq!(bytes.matches(open).count(), 1, "{bytes:?}");
+        assert!(
+            bytes.contains(&format!("{open}\x1b[0mgo{close}")),
+            "{bytes:?}"
+        );
+        assert!(bytes.find(close) < bytes.find('!'), "{bytes:?}");
+    }
+
+    #[test]
+    fn test_link_still_open_at_the_end_of_the_frame_is_closed() {
+        let mut screen = screen(2, 1);
+        let frame = screen.begin_frame();
+        let link = frame.insert_link("https://a.example");
+        frame.set_str(Rect::new(0, 0, 2, 1), "ab", Style::new().link(link));
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert!(bytes.contains("ab\x1b]8;;\x1b\\"), "{bytes:?}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use tuirs_core::cell::{Cell, CellBuffer, Cursor};
 use tuirs_core::geometry::{Point, Rect};
+use tuirs_core::link::LinkId;
 use tuirs_core::style::Style;
 use tuirs_core::text::{CachedBlock, Line, TextLayout};
 
@@ -168,6 +169,12 @@ impl<'a> Frame<'a> {
         self.base.set_cursor(cursor);
     }
 
+    /// Adds a hyperlink to `url` for this frame, on either layer, and
+    /// returns the id a style names it by.
+    pub fn link(&mut self, url: &str) -> LinkId {
+        self.base.insert_link(url)
+    }
+
     /// Runs `draw` clipped to `area` within the current clip.
     pub fn clipped<T>(&mut self, area: Rect, draw: impl FnOnce(&mut Self) -> T) -> T {
         let saved = self.clip;
@@ -307,6 +314,23 @@ mod tests {
             frame.draw_str(Rect::new(0, 0, 6, 1), "basexx", Style::new());
         });
         assert_eq!(buffer.row_text(0), "bOVexx");
+    }
+
+    #[test]
+    fn test_link_drawn_on_the_overlay_resolves_in_the_composited_frame() {
+        let buffer = with_frame(Size::new(4, 1), |frame| {
+            frame.overlay(|frame| {
+                let link = frame.link("https://a.example");
+                frame.draw_str(Rect::new(0, 0, 2, 1), "ok", Style::new().link(link));
+            });
+        });
+        let link = buffer
+            .get(Point::new(1, 0))
+            .and_then(|cell| cell.style.link);
+        assert_eq!(
+            link.and_then(|id| buffer.link_url(id)),
+            Some("https://a.example")
+        );
     }
 
     #[test]

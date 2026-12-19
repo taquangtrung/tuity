@@ -10,6 +10,7 @@
 use std::fmt;
 
 use crate::geometry::{Point, Rect, Size};
+use crate::link::{LinkId, LinkTable};
 use crate::style::Style;
 use crate::text::width::clusters;
 
@@ -24,13 +25,16 @@ const BLANK: char = ' ';
 // Data Structures
 // ========================================================================
 
-/// A grid of cells, row after row, with an optional cursor.
+/// A grid of cells, row after row, with an optional cursor and the URLs of
+/// the hyperlinks its cells name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CellBuffer {
     /// The cells, row after row.
     cells: Vec<Cell>,
     /// The cursor, or `None` when hidden.
     cursor: Option<Cursor>,
+    /// The URLs of the links drawn.
+    links: LinkTable,
     /// The size in cells.
     size: Size,
 }
@@ -163,6 +167,7 @@ impl CellBuffer {
         Self {
             cells: vec![Cell::default(); size.area()],
             cursor: None,
+            links: LinkTable::new(),
             size,
         }
     }
@@ -183,12 +188,14 @@ impl CellBuffer {
         self.cells.clear();
         self.cells.resize(size.area(), Cell::default());
         self.cursor = None;
+        self.links.clear();
     }
 
-    /// Makes every cell blank and hides the cursor.
+    /// Makes every cell blank, hides the cursor, and drops the links.
     pub fn clear(&mut self) {
         self.cells.fill(Cell::default());
         self.cursor = None;
+        self.links.clear();
     }
 
     /// The cell at `point`, or `None` outside the grid.
@@ -288,6 +295,16 @@ impl CellBuffer {
     /// The cursor, or `None` when hidden.
     pub fn cursor(&self) -> Option<Cursor> {
         self.cursor
+    }
+
+    /// Adds a hyperlink to `url` and returns the id a style names it by.
+    pub fn insert_link(&mut self, url: &str) -> LinkId {
+        self.links.insert(url)
+    }
+
+    /// The URL of the hyperlink `id`, if this frame added it.
+    pub fn link_url(&self, id: LinkId) -> Option<&str> {
+        self.links.url(id)
     }
 
     /// The runs of cells that differ from `previous`, in row order. A run
