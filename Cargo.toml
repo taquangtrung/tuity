@@ -3,8 +3,13 @@ members = ["benches/replay", "crates/tuirs", "crates/tuirs-core"]
 resolver = "3"
 
 [workspace.package]
+authors = ["Trung Ta <taquangtrungvn@gmail.com>"]
+categories = ["command-line-interface"]
 edition = "2024"
+keywords = ["tui", "terminal", "ui", "widgets", "transcript"]
 license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/taquangtrung/tuirs"
 rust-version = "1.85"
 version = "0.1.0"
 
@@ -14,8 +19,8 @@ crossterm = "0.29"
 futures-core = "0.3"
 ratatui = { version = "0.30", default-features = false, features = ["std", "unstable-rendered-line-info"] }
 thiserror = "2"
-tuirs = { path = "crates/tuirs" }
-tuirs-core = { path = "crates/tuirs-core" }
+tuirs = { path = "crates/tuirs", version = "0.1.0" }
+tuirs-core = { path = "crates/tuirs-core", version = "0.1.0" }
 unicode-segmentation = "1.12"
 unicode-width = "0.2"
 

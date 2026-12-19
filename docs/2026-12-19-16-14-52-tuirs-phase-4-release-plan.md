@@ -121,7 +121,7 @@
 3. Every public item has a doc comment (`missing_docs = "deny"` already enforces it); every guide code sample is a doctest or an example that compiles.
 4. run `cargo doc --workspace --no-deps` → **PASS** with no warnings
 
-## T4: CI and platform support
+## [/] T4: CI and platform support
 
 `.github/workflows/ci.yml`
 
@@ -129,7 +129,7 @@
 2. Windows: run the `chat` example by hand in Windows Terminal; list what does not work (kitty keyboard, OSC 52 availability) in the README.
 3. Benchmarks do not run in CI; `docs/benchmarks/README.md` says how to reproduce them.
 
-## T5: Release
+## [x] T5: Release
 
 `Cargo.toml`, `CHANGELOG.md`, licenses
 
