@@ -18,3 +18,47 @@ tuirs-core.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "block"
+test = true
+
+[[example]]
+name = "context_menu"
+test = true
+
+[[example]]
+name = "paragraph"
+test = true
+
+[[example]]
+name = "picker"
+test = true
+
+[[example]]
+name = "popup"
+test = true
+
+[[example]]
+name = "rule"
+test = true
+
+[[example]]
+name = "spinner"
+test = true
+
+[[example]]
+name = "status_line"
+test = true
+
+[[example]]
+name = "text_area"
+test = true
+
+[[example]]
+name = "text_field"
+test = true
+
+[[example]]
+name = "transcript"
+test = true
