@@ -8,6 +8,7 @@ version.workspace = true
 
 [features]
 event-stream = ["crossterm/event-stream", "dep:futures-core"]
+testing = []
 
 [dependencies]
 crossterm.workspace = true

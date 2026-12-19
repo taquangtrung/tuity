@@ -5,6 +5,7 @@
 
 mod error;
 mod input;
+pub mod osc;
 mod output;
 mod session;
 
