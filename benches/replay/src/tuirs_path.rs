@@ -1,11 +1,15 @@
-//! The tuirs render path: cached layouts walked up from the bottom only as
-//! far as the viewport reaches, drawn into a damage-tracked screen.
+//! The tuirs render path: the fixture lent to a [`Transcript`] widget each
+//! frame, drawn into a damage-tracked screen.
 
+use std::cell::Cell;
+use std::time::Instant;
+
+use tuirs::app::{FocusTree, Frame, Overlay, Theme, Widget, WidgetId};
 use tuirs::backend::Screen;
-use tuirs_core::cell::CellBuffer;
-use tuirs_core::geometry::{Rect, Size};
+use tuirs::widgets::{Transcript, TranscriptSource};
+use tuirs_core::geometry::Size;
 use tuirs_core::style::{Attributes, Color, ColorDepth, Style};
-use tuirs_core::text::{BlockId, LayoutCache, Line, Span, Text, TextLayout, Version};
+use tuirs_core::text::{BlockId, Line, Span, Text, Version};
 
 use super::{Fixture, Item, RenderPath, RowKind, item_rows};
 
@@ -13,12 +17,51 @@ use super::{Fixture, Item, RenderPath, RowKind, item_rows};
 // Data Structures
 // ========================================================================
 
-/// The tuirs path: cached layouts and a damage-tracked screen.
+/// The tuirs path: a transcript widget and a damage-tracked screen.
 pub struct TuirsPath {
-    /// The wrapped items.
-    pub(crate) cache: LayoutCache,
+    /// The blocks built so far.
+    pub(crate) builds: Cell<usize>,
+    /// The focus tree frames register with.
+    focus: FocusTree,
+    /// The overlay frames composite.
+    overlay: Overlay,
     /// The screen drawn into.
     pub(crate) screen: Screen<Vec<u8>>,
+    /// The theme drawn with.
+    theme: Theme,
+    /// The transcript widget.
+    transcript: Transcript,
+}
+
+/// The fixture as a transcript source, counting builds.
+struct Blocks<'a> {
+    /// The build counter.
+    builds: &'a Cell<usize>,
+    /// The items.
+    fixture: &'a Fixture,
+}
+
+// ========================================================================
+// Blocks Implementations
+// ========================================================================
+
+impl TranscriptSource for Blocks<'_> {
+    fn len(&self) -> usize {
+        self.fixture.items.len()
+    }
+
+    fn id(&self, index: usize) -> BlockId {
+        BlockId(index as u64)
+    }
+
+    fn version(&self, index: usize) -> Version {
+        Version(self.fixture.versions[index])
+    }
+
+    fn build(&self, index: usize, _width: u16, _theme: &Theme) -> Text {
+        self.builds.set(self.builds.get() + 1);
+        item_text(&self.fixture.items[index])
+    }
 }
 
 // ========================================================================
@@ -29,9 +72,26 @@ impl TuirsPath {
     /// A tuirs path drawing into an in-memory screen of `size`.
     pub fn new(size: Size) -> Self {
         Self {
-            cache: LayoutCache::new(),
+            builds: Cell::new(0),
+            focus: FocusTree::new(),
+            overlay: Overlay::new(),
             screen: Screen::new(Vec::new(), size, ColorDepth::TrueColor),
+            theme: Theme::dark(),
+            transcript: Transcript::new(WidgetId::new("transcript")),
         }
+    }
+
+    /// Draws the transcript once into the screen's back buffer.
+    fn draw(&mut self, source: &Blocks<'_>) {
+        let buffer = self.screen.begin_frame();
+        self.focus.begin_frame();
+        let mut frame = Frame::new(buffer, &mut self.overlay, &mut self.focus, Instant::now());
+        let area = frame.area();
+        self.transcript
+            .lend(source)
+            .draw(&mut frame, area, &self.theme);
+        frame.finish();
+        self.focus.end_frame();
     }
 }
 
@@ -40,41 +100,15 @@ impl RenderPath for TuirsPath {
         if self.screen.size() != size {
             self.screen.resize(size);
         }
-        let width = size.width;
-        let wanted = usize::from(size.height) + scroll;
-        let mut visible = Vec::new();
-        let mut rows = 0;
-        for (index, item) in fixture.items.iter().enumerate().rev() {
-            if rows >= wanted {
-                break;
-            }
-            let id = BlockId(index as u64);
-            let version = Version(fixture.versions[index]);
-            let block = self
-                .cache
-                .get_or_build(id, version, width, |_| item_text(item));
-            rows += block.layout.row_count();
-            visible.push(id);
-        }
-        let mut skip = rows.saturating_sub(wanted);
-        let buffer = self.screen.begin_frame();
-        let mut y: u16 = 0;
-        for id in visible.into_iter().rev() {
-            let Some(block) = self.cache.get(id) else {
-                continue;
-            };
-            for row in 0..block.layout.row_count() {
-                if skip > 0 {
-                    skip -= 1;
-                    continue;
-                }
-                if y >= size.height {
-                    break;
-                }
-                draw_row(buffer, &block.text, &block.layout, row, y);
-                y += 1;
-            }
-        }
+        let builds = Cell::new(self.builds.get());
+        let source = Blocks {
+            builds: &builds,
+            fixture,
+        };
+        self.transcript
+            .scroll_from_bottom(&source, scroll, size, &self.theme);
+        self.draw(&source);
+        self.builds.set(builds.get());
         self.screen.present().expect("an in-memory write");
         self.screen.writer_mut().clear();
     }
@@ -102,24 +136,5 @@ fn tuirs_style(kind: RowKind) -> Style {
         RowKind::Plain => Style::new(),
         RowKind::Prompt => Style::new().fg(Color::Indexed(4)).with(Attributes::BOLD),
         RowKind::Removed => Style::new().fg(Color::Indexed(1)),
-    }
-}
-
-/// Draws visual row `row` of `layout` of `text` at screen row `y`.
-fn draw_row(buffer: &mut CellBuffer, text: &Text, layout: &TextLayout, row: usize, y: u16) {
-    let layout_row = &layout.rows()[row];
-    let line = &text.lines[layout_row.line];
-    let mut x = 0;
-    let mut start = 0;
-    for span in &line.spans {
-        let end = start + span.content.len();
-        let from = start.max(layout_row.range.start);
-        let to = end.min(layout_row.range.end);
-        if from < to {
-            let piece = &span.content[from - start..to - start];
-            let area = Rect::new(x, y, layout.width().saturating_sub(x), 1);
-            x += buffer.set_str(area, piece, line.style.patch(span.style));
-        }
-        start = end;
     }
 }

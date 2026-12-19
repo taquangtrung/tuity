@@ -6,10 +6,9 @@
 //!   rebuilds every line of the transcript, measures rows up from the
 //!   bottom with `Paragraph::line_count` until the viewport is full, and
 //!   renders the visible lines as a wrapped `Paragraph` into a `TestBackend`.
-//! - [`TuirsPath`] keeps each item's wrapped layout in a [`LayoutCache`]
-//!   keyed by item id and version, walks items up from the bottom only as
-//!   far as the viewport reaches, and draws the visible rows into a
-//!   [`Screen`] that writes only the changed cells.
+//! - [`TuirsPath`] lends the items to a `Transcript` widget, which caches
+//!   each item's wrapped layout by id and version, builds only the items in
+//!   view, and draws into a `Screen` that writes only the changed cells.
 
 mod baseline;
 mod tuirs_path;
@@ -336,9 +335,9 @@ mod tests {
         let fixture = generate(SEED, 100);
         let mut tuirs = TuirsPath::new(SIZE);
         tuirs.frame(&fixture, SIZE, 0);
-        let built = tuirs.cache.len();
+        let built = tuirs.builds.get();
         assert!(built < 20, "only the tail is built, not {built} items");
         tuirs.frame(&fixture, SIZE, 0);
-        assert_eq!(tuirs.cache.len(), built);
+        assert_eq!(tuirs.builds.get(), built);
     }
 }

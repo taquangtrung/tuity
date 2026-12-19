@@ -1,0 +1,993 @@
+//! [`Transcript`]: a virtualized list of text blocks, the widget a chat or
+//! log is built on. Its cost per frame follows the visible rows and the
+//! blocks that changed, not the transcript's length:
+//!
+//! - each block's wrapped layout is cached by id, version, and width, so an
+//!   idle frame builds nothing and a streaming block rebuilds only itself;
+//! - only blocks in the viewport are built; the rest keep an estimated
+//!   height until they scroll into view and are corrected then;
+//! - heights live in a Fenwick tree, so finding the block at a row is
+//!   O(log n);
+//! - one layout serves drawing, hit-testing, and selection.
+
+mod rows;
+mod selection;
+mod source;
+
+use std::collections::HashMap;
+
+use tuirs_core::geometry::{Point, Rect, Size};
+use tuirs_core::key::{KeyCode, Mods};
+use tuirs_core::text::width::width;
+use tuirs_core::text::{BlockId, LayoutCache, LineOffset, RowCol, Text};
+
+use self::rows::RowIndex;
+pub use self::selection::{Granularity, Selection, TextPosition};
+pub use self::source::TranscriptSource;
+use super::scroll_view::ScrollState;
+use crate::app::{EventCx, Frame, Lent, Response, Role, Theme, Widget, WidgetId};
+use crate::backend::{Input, PointerButton};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// The rows a block never built is assumed to take before any block was.
+const FIRST_ESTIMATE: usize = 1;
+
+/// The rows one wheel notch scrolls.
+const WHEEL_ROWS: isize = 3;
+
+/// The passes the layout makes at most to settle corrected heights.
+const MAX_LAYOUT_PASSES: usize = 3;
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// A virtualized list of blocks from a [`TranscriptSource`].
+#[derive(Debug)]
+pub struct Transcript {
+    /// Where it was last drawn.
+    area: Rect,
+    /// The wrapped blocks.
+    cache: LayoutCache,
+    /// Whether it has the keyboard.
+    focused: bool,
+    /// Its widget id.
+    id: WidgetId,
+    /// Each block's id as last seen, by index.
+    ids: Vec<BlockId>,
+    /// The width each block's height was measured at, by index.
+    measured: Vec<Option<u16>>,
+    /// The sum and count of measured heights, for estimates.
+    measured_stats: (usize, usize),
+    /// The ends of the press a selection started from.
+    press: Option<(TextPosition, TextPosition)>,
+    /// Each block's rows, gap included.
+    rows: RowIndex,
+    /// The scroll position.
+    scroll: ScrollState,
+    /// Whether the left button is held after a press inside it.
+    selecting: bool,
+    /// The selection.
+    selection: Option<Selection>,
+    /// The theme it was last drawn with.
+    theme: Theme,
+    /// The rows drawn last frame, top first.
+    visible: Vec<VisibleRow>,
+    /// The width blocks are wrapped to.
+    width: u16,
+}
+
+/// Where a cell of the transcript falls in its text.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct BlockHit {
+    /// The block's id.
+    pub block: BlockId,
+    /// The block's index.
+    pub index: usize,
+    /// The line and byte offset within the block.
+    pub offset: LineOffset,
+}
+
+/// One drawn row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct VisibleRow {
+    /// The block's index.
+    index: usize,
+    /// The block's visual row, or `None` for a gap row after it.
+    row: Option<usize>,
+}
+
+/// What a transcript did with an input.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum TranscriptResponse {
+    /// A single click on a block.
+    Clicked(BlockHit),
+    /// The input was not for it.
+    Ignored,
+    /// It scrolled.
+    Scrolled,
+    /// The selection changed.
+    SelectionChanged,
+}
+
+// ========================================================================
+// Lent Implementations
+// ========================================================================
+
+impl<S: TranscriptSource> Widget for Lent<'_, Transcript, &S> {
+    type Output = ();
+    type Response = TranscriptResponse;
+
+    fn id(&self) -> WidgetId {
+        self.widget.id
+    }
+
+    fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) -> TranscriptResponse {
+        let response = self.widget.handle_input(self.model, input, cx);
+        if !response.is_ignored() {
+            cx.request_redraw();
+        }
+        response
+    }
+
+    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+        self.widget.draw_source(self.model, frame, area, theme);
+    }
+
+    fn measure(&self, _width: u16, _theme: &Theme) -> usize {
+        self.widget.rows.total()
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.widget.focused = focused;
+    }
+
+    fn is_focused(&self) -> bool {
+        self.widget.focused
+    }
+}
+
+// ========================================================================
+// Transcript Implementations
+// ========================================================================
+
+impl Transcript {
+    // --------------------------------------------------------------------
+    // Public
+    // --------------------------------------------------------------------
+
+    /// An empty transcript, stuck to the bottom.
+    pub fn new(id: WidgetId) -> Self {
+        Self {
+            area: Rect::default(),
+            cache: LayoutCache::new(),
+            focused: false,
+            id,
+            ids: Vec::new(),
+            measured: Vec::new(),
+            measured_stats: (0, 0),
+            press: None,
+            rows: RowIndex::default(),
+            scroll: ScrollState::new(),
+            selecting: false,
+            selection: None,
+            theme: Theme::dark(),
+            visible: Vec::new(),
+            width: 0,
+        }
+    }
+
+    /// The transcript lent `source`, for one call.
+    pub fn lend<'a, S: TranscriptSource>(&'a mut self, source: &'a S) -> Lent<'a, Self, &'a S> {
+        Lent::new(self, source)
+    }
+
+    /// The scroll position.
+    pub fn scroll(&mut self) -> &mut ScrollState {
+        &mut self.scroll
+    }
+
+    /// The block and text position drawn at `point` last frame.
+    pub fn hit_test(&self, point: Point) -> Option<BlockHit> {
+        let position = self.position_at(point)?;
+        Some(BlockHit {
+            block: *self.ids.get(position.index)?,
+            index: position.index,
+            offset: position.offset,
+        })
+    }
+
+    /// The selection.
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection
+            .as_ref()
+            .filter(|selection| !selection.is_empty())
+    }
+
+    /// The selected text, with rows that only wrapping split joined back
+    /// and blocks separated by a newline.
+    pub fn selected_text<S: TranscriptSource>(&self, source: &S) -> Option<String> {
+        let selection = self.selection()?;
+        let (start, end) = selection.ordered();
+        let mut pieces = Vec::new();
+        for index in start.index..=end.index.min(source.len().saturating_sub(1)) {
+            let text = self.block_text(source, index);
+            for (line_index, line) in text.lines.iter().enumerate() {
+                let plain = line.plain();
+                if let Some(range) = selection.covered(index, line_index, plain.len()) {
+                    pieces.push(plain[range].to_owned());
+                } else if is_between(start, end, index, line_index) {
+                    pieces.push(String::new());
+                }
+            }
+        }
+        Some(pieces.join("\n"))
+    }
+
+    /// Drops the selection.
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+        self.press = None;
+        self.selecting = false;
+    }
+
+    /// Scrolls to exactly `rows` rows above the bottom of a `viewport`,
+    /// building the blocks those rows and the viewport cover so no estimate
+    /// skews the distance.
+    pub fn scroll_from_bottom(
+        &mut self,
+        source: &impl TranscriptSource,
+        rows: usize,
+        viewport: Size,
+        theme: &Theme,
+    ) {
+        self.fit(source, viewport);
+        let wanted = rows.saturating_add(usize::from(viewport.height));
+        let mut filled = 0;
+        let mut index = source.len();
+        while index > 0 && filled < wanted {
+            index -= 1;
+            filled += self.measure_block(source, index, theme);
+        }
+        self.scroll.set_extent(self.rows.total(), viewport.height);
+        self.scroll.to_bottom();
+        self.scroll
+            .scroll_by(-isize::try_from(rows).unwrap_or(isize::MAX));
+    }
+
+    // --------------------------------------------------------------------
+    // Layout
+    // --------------------------------------------------------------------
+
+    /// Brings the known blocks in line with `source`: new blocks get an
+    /// estimated height, and a removed or replaced block drops its cache.
+    fn sync(&mut self, source: &impl TranscriptSource) {
+        let len = source.len();
+        let common = len.min(self.ids.len());
+        let replaced =
+            len < self.ids.len() || (common > 0 && self.ids[common - 1] != source.id(common - 1));
+        if replaced {
+            self.resync(source);
+            return;
+        }
+        for index in self.ids.len()..len {
+            self.ids.push(source.id(index));
+            self.measured.push(None);
+            self.rows
+                .push(self.estimate() + usize::from(source.gap(index)));
+        }
+    }
+
+    /// Rebuilds the known blocks from `source`, keeping the heights of
+    /// blocks that remain, and drops the cache of blocks that went.
+    fn resync(&mut self, source: &impl TranscriptSource) {
+        let known: HashMap<BlockId, (usize, Option<u16>)> = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, (self.rows.get(index), self.measured[index])))
+            .collect();
+        let estimate = self.estimate();
+        self.ids = (0..source.len()).map(|index| source.id(index)).collect();
+        let (heights, measured): (Vec<usize>, Vec<Option<u16>>) = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                known
+                    .get(id)
+                    .copied()
+                    .unwrap_or((estimate + usize::from(source.gap(index)), None))
+            })
+            .unzip();
+        self.rows = RowIndex::from_values(heights);
+        self.measured = measured;
+        let live: HashMap<BlockId, ()> = self.ids.iter().map(|id| (*id, ())).collect();
+        self.cache.retain(|id| live.contains_key(&id));
+        self.selection = None;
+        self.press = None;
+    }
+
+    /// Brings the known blocks in line with `source` at `viewport`'s width;
+    /// a new width re-estimates every height and keeps the top block in view.
+    fn fit(&mut self, source: &impl TranscriptSource, viewport: Size) {
+        if viewport.width != self.width {
+            let anchor = self.rows.find(self.scroll.offset());
+            self.rewidth(viewport.width);
+            self.sync(source);
+            if let Some((index, _)) = anchor.filter(|_| !self.scroll.is_stuck_to_bottom()) {
+                let offset = self.rows.prefix(index);
+                self.scroll
+                    .relayout(self.rows.total(), viewport.height, |_| offset);
+            }
+        }
+        self.sync(source);
+    }
+
+    /// Re-estimates every height for a new `width`, scaled from the old.
+    fn rewidth(&mut self, width: u16) {
+        let old = self.width.max(1);
+        let heights: Vec<usize> = (0..self.rows.len())
+            .map(|index| {
+                (self.rows.get(index) * usize::from(old))
+                    .div_ceil(usize::from(width.max(1)))
+                    .max(1)
+            })
+            .collect();
+        self.rows = RowIndex::from_values(heights);
+        self.measured
+            .iter_mut()
+            .for_each(|measured| *measured = None);
+        self.width = width;
+    }
+
+    /// The rows a block never built is assumed to take.
+    fn estimate(&self) -> usize {
+        let (sum, count) = self.measured_stats;
+        match count {
+            0 => FIRST_ESTIMATE,
+            count => (sum / count).max(1),
+        }
+    }
+
+    /// Builds block `index` at the current width if its version or the
+    /// width changed, corrects its height, and returns its rows.
+    fn measure_block(
+        &mut self,
+        source: &impl TranscriptSource,
+        index: usize,
+        theme: &Theme,
+    ) -> usize {
+        let width = self.width;
+        let block =
+            self.cache
+                .get_or_build(source.id(index), source.version(index), width, |width| {
+                    source.build(index, width, theme)
+                });
+        let rows = block.layout.row_count() + usize::from(source.gap(index));
+        if self.measured[index] != Some(width) {
+            self.measured[index] = Some(width);
+            self.measured_stats.0 += rows;
+            self.measured_stats.1 += 1;
+        }
+        self.rows.set(index, rows);
+        rows
+    }
+
+    /// Lays the viewport out: builds the blocks that will show and sets the
+    /// scroll offset, keeping the top block in view when not at the bottom.
+    fn layout(&mut self, source: &impl TranscriptSource, viewport: u16, theme: &Theme) {
+        let anchor = match self.scroll.is_stuck_to_bottom() {
+            true => None,
+            false => self.rows.find(self.scroll.offset()),
+        };
+        let len = source.len();
+        for _ in 0..MAX_LAYOUT_PASSES {
+            let before = self.rows.total();
+            match anchor {
+                None => {
+                    let mut filled = 0;
+                    let mut index = len;
+                    while index > 0 && filled < usize::from(viewport) {
+                        index -= 1;
+                        filled += self.measure_block(source, index, theme);
+                    }
+                    self.scroll.set_extent(self.rows.total(), viewport);
+                }
+                Some((index, row)) => {
+                    let rows = self.measure_block(source, index, theme);
+                    let offset = self.rows.prefix(index) + row.min(rows.saturating_sub(1));
+                    self.scroll.set_extent(self.rows.total(), viewport);
+                    self.scroll.scroll_to(offset);
+                }
+            }
+            if self.rows.total() == before {
+                break;
+            }
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // Drawing
+    // --------------------------------------------------------------------
+
+    /// Draws the visible rows of `source` into `area`.
+    fn draw_source(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        theme: &Theme,
+    ) {
+        self.theme = *theme;
+        self.area = area;
+        frame.focus().register(self.id, area);
+        self.fit(source, area.size());
+        self.layout(source, area.height, theme);
+        self.visible.clear();
+        let Some((mut index, mut row)) = self.rows.find(self.scroll.offset()) else {
+            return;
+        };
+        let mut y = area.y;
+        while y < area.bottom() && index < source.len() {
+            let rows = self.measure_block(source, index, theme);
+            while row < rows && y < area.bottom() {
+                self.draw_row(
+                    source,
+                    frame,
+                    Rect::new(area.x, y, area.width, 1),
+                    index,
+                    row,
+                );
+                y += 1;
+                row += 1;
+            }
+            index += 1;
+            row = 0;
+        }
+        self.scroll.set_extent(self.rows.total(), area.height);
+    }
+
+    /// Draws visual row `row` of block `index` into the one-row `area`.
+    fn draw_row(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        index: usize,
+        row: usize,
+    ) {
+        let Some(block) = self.cache.get(source.id(index)) else {
+            return;
+        };
+        let layout_rows = block.layout.row_count();
+        let visual = (row < layout_rows).then_some(row);
+        self.visible.push(VisibleRow { index, row: visual });
+        let Some(row) = visual else {
+            return;
+        };
+        frame.draw_layout_row(area, block, row);
+        let Some(selection) = self.selection.filter(|selection| !selection.is_empty()) else {
+            return;
+        };
+        let layout_row = &block.layout.rows()[row];
+        let plain = block.text.lines[layout_row.line].plain();
+        let Some(covered) = selection.covered(index, layout_row.line, plain.len()) else {
+            return;
+        };
+        let from = covered.start.max(layout_row.range.start);
+        let to = covered.end.min(layout_row.range.end);
+        if from >= to {
+            return;
+        }
+        let start_col = width(&plain[layout_row.range.start..from]);
+        let end_col = width(&plain[layout_row.range.start..to]);
+        let cols = u16::try_from(end_col - start_col).unwrap_or(u16::MAX);
+        let x = area
+            .x
+            .saturating_add(u16::try_from(start_col).unwrap_or(u16::MAX));
+        frame.patch_style(
+            Rect::new(x, area.y, cols, 1),
+            self.theme.style(Role::Selection),
+        );
+    }
+
+    // --------------------------------------------------------------------
+    // Input
+    // --------------------------------------------------------------------
+
+    /// Reacts to `input` over `source`.
+    fn handle_input(
+        &mut self,
+        source: &impl TranscriptSource,
+        input: &Input,
+        cx: &mut EventCx<'_>,
+    ) -> TranscriptResponse {
+        match input {
+            Input::Wheel(wheel) if self.area.contains(wheel.position) => {
+                self.scroll.scroll_by(isize::from(wheel.rows) * WHEEL_ROWS);
+                TranscriptResponse::Scrolled
+            }
+            Input::Key(key) if self.focused => self.handle_key(key.code, key.mods),
+            Input::PointerButton(button) if button.button == PointerButton::Left => {
+                match button.pressed {
+                    true if self.area.contains(button.position) => {
+                        self.press_at(source, button.position, cx.click_count())
+                    }
+                    true => TranscriptResponse::Ignored,
+                    false if self.selecting => {
+                        self.selecting = false;
+                        match self.selection().is_some() {
+                            true => TranscriptResponse::SelectionChanged,
+                            false => TranscriptResponse::Ignored,
+                        }
+                    }
+                    false => TranscriptResponse::Ignored,
+                }
+            }
+            Input::PointerMoved(moved)
+                if self.selecting && moved.button == Some(PointerButton::Left) =>
+            {
+                self.drag_to(source, moved.position)
+            }
+            Input::FocusGained
+            | Input::FocusLost
+            | Input::Key(_)
+            | Input::Paste(_)
+            | Input::PointerButton(_)
+            | Input::PointerMoved(_)
+            | Input::Resized(_)
+            | Input::Wheel(_) => TranscriptResponse::Ignored,
+        }
+    }
+
+    /// Scrolls by a key, or drops the selection on Escape.
+    fn handle_key(&mut self, code: KeyCode, mods: Mods) -> TranscriptResponse {
+        if !mods.is_empty() {
+            return TranscriptResponse::Ignored;
+        }
+        match code {
+            KeyCode::Down => self.scroll.scroll_by(1),
+            KeyCode::End => self.scroll.to_bottom(),
+            KeyCode::Escape if self.selection().is_some() => {
+                self.clear_selection();
+                return TranscriptResponse::SelectionChanged;
+            }
+            KeyCode::Home => self.scroll.scroll_to(0),
+            KeyCode::PageDown => self.scroll.page(1),
+            KeyCode::PageUp => self.scroll.page(-1),
+            KeyCode::Up => self.scroll.scroll_by(-1),
+            _ => return TranscriptResponse::Ignored,
+        }
+        TranscriptResponse::Scrolled
+    }
+
+    /// Starts a selection at `point` by the granularity `click_count` picks.
+    fn press_at(
+        &mut self,
+        source: &impl TranscriptSource,
+        point: Point,
+        click_count: u8,
+    ) -> TranscriptResponse {
+        let Some(position) = self.position_at(point) else {
+            self.clear_selection();
+            return TranscriptResponse::Ignored;
+        };
+        let granularity = Granularity::from_clicks(click_count);
+        let press = self.expand(source, position, granularity);
+        self.press = Some(press);
+        self.selecting = true;
+        self.selection = Some(Selection {
+            anchor: press.0,
+            granularity,
+            head: press.1,
+        });
+        let hit = self
+            .hit_test(point)
+            .filter(|_| granularity == Granularity::Cell);
+        hit.map_or(
+            TranscriptResponse::SelectionChanged,
+            TranscriptResponse::Clicked,
+        )
+    }
+
+    /// Moves the selection's head to `point`, scrolling when it is above
+    /// or below the transcript.
+    fn drag_to(&mut self, source: &impl TranscriptSource, point: Point) -> TranscriptResponse {
+        let (Some(press), Some(selection)) = (self.press, self.selection) else {
+            return TranscriptResponse::Ignored;
+        };
+        if point.y < self.area.y {
+            self.scroll.scroll_by(-1);
+        } else if point.y >= self.area.bottom() {
+            self.scroll.scroll_by(1);
+        }
+        let inside = Point::new(
+            point
+                .x
+                .clamp(self.area.x, self.area.right().saturating_sub(1)),
+            point
+                .y
+                .clamp(self.area.y, self.area.bottom().saturating_sub(1)),
+        );
+        let Some(position) = self.position_at(inside) else {
+            return TranscriptResponse::Ignored;
+        };
+        let (start, end) = self.expand(source, position, selection.granularity);
+        let (anchor, head) = match position < press.0 {
+            true => (press.1, start),
+            false => (press.0, end),
+        };
+        self.selection = Some(Selection {
+            anchor,
+            granularity: selection.granularity,
+            head,
+        });
+        TranscriptResponse::SelectionChanged
+    }
+
+    /// The text position drawn at `point` last frame; a gap row is the end
+    /// of its block's last line.
+    fn position_at(&self, point: Point) -> Option<TextPosition> {
+        if !self.area.contains(point) {
+            return None;
+        }
+        let visible = self.visible.get(usize::from(point.y - self.area.y))?;
+        let block = self.cache.get(*self.ids.get(visible.index)?)?;
+        let offset = match visible.row {
+            Some(row) => block.layout.offset_at(
+                &block.text,
+                RowCol {
+                    col: point.x - self.area.x,
+                    row,
+                },
+            )?,
+            None => {
+                let line = block.text.lines.len().saturating_sub(1);
+                let offset = block
+                    .text
+                    .lines
+                    .get(line)
+                    .map_or(0, |last| last.plain().len());
+                LineOffset { line, offset }
+            }
+        };
+        Some(TextPosition {
+            index: visible.index,
+            offset,
+        })
+    }
+
+    /// The span `granularity` grows `position` to: itself, its word, or
+    /// its line.
+    fn expand(
+        &self,
+        source: &impl TranscriptSource,
+        position: TextPosition,
+        granularity: Granularity,
+    ) -> (TextPosition, TextPosition) {
+        let at = |offset: usize| TextPosition {
+            index: position.index,
+            offset: LineOffset {
+                line: position.offset.line,
+                offset,
+            },
+        };
+        let text = self.block_text(source, position.index);
+        let plain = text
+            .lines
+            .get(position.offset.line)
+            .map(|line| line.plain())
+            .unwrap_or_default();
+        match granularity {
+            Granularity::Cell => (position, position),
+            Granularity::Line => (at(0), at(plain.len())),
+            Granularity::Word => {
+                let (start, end) = word_bounds(&plain, position.offset.offset);
+                (at(start), at(end))
+            }
+        }
+    }
+
+    /// Block `index`'s text, from the cache or built afresh.
+    fn block_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
+        match self.ids.get(index).and_then(|id| self.cache.get(*id)) {
+            Some(block) => block.text.clone(),
+            None => source.build(index, self.width, &self.theme),
+        }
+    }
+}
+
+// ========================================================================
+// TranscriptResponse Implementations
+// ========================================================================
+
+impl Response for TranscriptResponse {
+    fn is_ignored(&self) -> bool {
+        *self == Self::Ignored
+    }
+}
+
+// ========================================================================
+// Functions
+// ========================================================================
+
+/// The bytes of the word around `offset` in `line`; empty at a non-word
+/// character.
+fn word_bounds(line: &str, offset: usize) -> (usize, usize) {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let offset = offset.min(line.len());
+    let start = line[..offset]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_word(*c))
+        .last()
+        .map_or(offset, |(index, _)| index);
+    let end = line[offset..]
+        .char_indices()
+        .find(|(_, c)| !is_word(*c))
+        .map_or(line.len(), |(index, _)| offset + index);
+    (start, end)
+}
+
+/// Whether line `line` of block `index` lies strictly inside `start..end`.
+fn is_between(start: TextPosition, end: TextPosition, index: usize, line: usize) -> bool {
+    let here = (index, line);
+    (start.index, start.offset.line) < here && here < (end.index, end.offset.line)
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    use tuirs_core::cell::CellBuffer;
+    use tuirs_core::text::Version;
+
+    use super::*;
+    use crate::app::{EventState, FocusTree, Overlay};
+    use crate::backend::{ButtonInput, PointerMove};
+
+    /// Blocks of text, counting the builds.
+    struct Blocks {
+        builds: Cell<usize>,
+        items: Vec<(u64, u64, String)>,
+    }
+
+    impl Blocks {
+        fn new(count: usize) -> Self {
+            let items = (0..count as u64)
+                .map(|n| (n, 0, format!("block {n} says hello")))
+                .collect();
+            Self {
+                builds: Cell::new(0),
+                items,
+            }
+        }
+    }
+
+    impl TranscriptSource for Blocks {
+        fn len(&self) -> usize {
+            self.items.len()
+        }
+
+        fn id(&self, index: usize) -> BlockId {
+            BlockId(self.items[index].0)
+        }
+
+        fn version(&self, index: usize) -> Version {
+            Version(self.items[index].1)
+        }
+
+        fn build(&self, index: usize, _width: u16, _theme: &Theme) -> Text {
+            self.builds.set(self.builds.get() + 1);
+            Text::raw(self.items[index].2.clone())
+        }
+    }
+
+    struct Harness {
+        buffer: CellBuffer,
+        focus: FocusTree,
+        overlay: Overlay,
+        transcript: Transcript,
+    }
+
+    impl Harness {
+        fn new(size: Size) -> Self {
+            Self {
+                buffer: CellBuffer::new(size),
+                focus: FocusTree::new(),
+                overlay: Overlay::new(),
+                transcript: Transcript::new(WidgetId::new("transcript")),
+            }
+        }
+
+        fn draw(&mut self, source: &Blocks) -> Vec<String> {
+            self.buffer.clear();
+            let mut frame = Frame::new(
+                &mut self.buffer,
+                &mut self.overlay,
+                &mut self.focus,
+                Instant::now(),
+            );
+            let area = frame.area();
+            self.transcript
+                .lend(source)
+                .draw(&mut frame, area, &Theme::dark());
+            frame.finish();
+            (0..self.buffer.size().height)
+                .map(|y| self.buffer.row_text(y).trim_end().to_owned())
+                .collect()
+        }
+
+        fn resize(&mut self, size: Size) {
+            self.buffer.resize(size);
+        }
+
+        fn input(&mut self, source: &Blocks, input: Input, clicks: u8) -> TranscriptResponse {
+            let mut state = EventState::new(Instant::now(), self.buffer.size());
+            state.click_count = clicks;
+            let mut cx = EventCx::new(&mut state, &mut self.focus);
+            self.transcript.lend(source).handle(&input, &mut cx)
+        }
+    }
+
+    fn button(x: u16, y: u16, pressed: bool) -> Input {
+        Input::PointerButton(ButtonInput {
+            button: PointerButton::Left,
+            mods: Mods::NONE,
+            position: Point::new(x, y),
+            pressed,
+        })
+    }
+
+    fn drag(x: u16, y: u16) -> Input {
+        Input::PointerMoved(PointerMove {
+            button: Some(PointerButton::Left),
+            mods: Mods::NONE,
+            position: Point::new(x, y),
+        })
+    }
+
+    #[test]
+    fn test_idle_frame_builds_no_block() {
+        let source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        let first = harness.draw(&source);
+        let built = source.builds.get();
+        let second = harness.draw(&source);
+        assert_eq!(source.builds.get(), built);
+        assert_eq!(first, second);
+        assert_eq!(first[5], "block 49 says hello");
+    }
+
+    #[test]
+    fn test_bumping_one_version_rebuilds_only_that_block() {
+        let mut source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        let built = source.builds.get();
+        source.items[48].1 = 1;
+        source.items[48].2 = "block 48 changed".into();
+        let rows = harness.draw(&source);
+        assert_eq!(source.builds.get(), built + 1);
+        assert!(rows.contains(&"block 48 changed".to_owned()));
+    }
+
+    #[test]
+    fn test_only_blocks_in_or_near_the_viewport_are_built_on_first_draw_at_the_tail() {
+        let source = Blocks::new(10_000);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        assert!(source.builds.get() <= 8, "built {}", source.builds.get());
+    }
+
+    #[test]
+    fn test_hit_test_returns_the_block_and_byte_offset_under_a_cell() {
+        let source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(9, 9));
+        let rows = harness.draw(&source);
+        assert_eq!(rows[0..3], ["block 0", "says", "hello"]);
+        let hit = harness.transcript.hit_test(Point::new(2, 1)).unwrap();
+        assert_eq!(hit.index, 0);
+        assert_eq!(hit.block, BlockId(0));
+        assert_eq!(
+            hit.offset,
+            LineOffset {
+                line: 0,
+                offset: 10
+            },
+            "the 'y' of says"
+        );
+    }
+
+    #[test]
+    fn test_selection_across_blocks_copies_text_with_wrapped_rows_rejoined() {
+        let source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(9, 9));
+        harness.draw(&source);
+        harness.input(&source, button(0, 1, true), 1);
+        harness.input(&source, drag(4, 3), 1);
+        harness.input(&source, button(4, 3, false), 1);
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert_eq!(text, "says hello\nbloc");
+        let rows = harness.draw(&source);
+        let selected = Theme::dark().style(Role::Selection);
+        assert_eq!(
+            harness.buffer.get(Point::new(0, 1)).map(|cell| cell.style),
+            Some(selected)
+        );
+        assert_eq!(rows.len(), 9);
+    }
+
+    #[test]
+    fn test_double_click_selects_a_word() {
+        let source = Blocks::new(2);
+        let mut harness = Harness::new(Size::new(30, 4));
+        harness.draw(&source);
+        harness.input(&source, button(10, 0, true), 2);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "says");
+    }
+
+    #[test]
+    fn test_width_change_keeps_the_top_visible_block_in_view() {
+        let source = Blocks::new(200);
+        let mut harness = Harness::new(Size::new(30, 5));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_by(-60);
+        let rows = harness.draw(&source);
+        let top = rows[0].clone();
+        harness.resize(Size::new(9, 5));
+        let narrow = harness.draw(&source);
+        let number = top.split_whitespace().nth(1).unwrap();
+        assert!(
+            narrow.iter().any(|row| row.ends_with(number)),
+            "{top:?} gone from {narrow:?}"
+        );
+    }
+
+    #[test]
+    fn test_removed_block_is_dropped_from_the_cache() {
+        let mut source = Blocks::new(5);
+        let mut harness = Harness::new(Size::new(30, 10));
+        harness.draw(&source);
+        assert!(harness.transcript.cache.get(BlockId(2)).is_some());
+        source.items.remove(2);
+        let rows = harness.draw(&source);
+        assert!(harness.transcript.cache.get(BlockId(2)).is_none());
+        assert!(!rows.iter().any(|row| row.contains("block 2")));
+    }
+
+    #[test]
+    fn test_scrolled_back_view_stays_put_while_the_tail_streams() {
+        let mut source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(30, 5));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_by(-20);
+        let before = harness.draw(&source);
+        source.items[99].1 += 1;
+        source.items[99]
+            .2
+            .push_str(" and more and more and more words");
+        assert_eq!(harness.draw(&source), before);
+    }
+
+    #[test]
+    fn test_streaming_at_the_bottom_shows_the_newest_text() {
+        let mut source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(20, 4));
+        harness.draw(&source);
+        source.items[99].1 += 1;
+        source.items[99].2.push_str(" tail");
+        let rows = harness.draw(&source);
+        assert_eq!(rows[2..], ["block 99 says hello", "tail"]);
+    }
+}
