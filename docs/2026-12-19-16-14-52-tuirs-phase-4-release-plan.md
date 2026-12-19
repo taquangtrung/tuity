@@ -112,7 +112,7 @@
 5. `examples/inline_chat.rs` with a `TestWindow` test; manual check in a real terminal, including scrollback after exit.
 6. commit: `feat: add inline viewport with native scrollback`
 
-## T3: Documentation
+## [x] T3: Documentation
 
 `README.md`, `docs/guide/*.md`, crate and module docs
 

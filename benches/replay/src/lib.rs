@@ -137,7 +137,7 @@ pub trait RenderPath {
 
 impl Fixture {
     /// Appends `token` to the last item, as a streamed reply grows; after
-    /// [`MAX_STREAM_TOKENS`] the item drops its streamed text and starts over.
+    /// `MAX_STREAM_TOKENS` tokens the item drops its streamed text and starts over.
     pub fn append_token(&mut self, token: &str) {
         let Some(last) = self.items.last_mut() else {
             return;

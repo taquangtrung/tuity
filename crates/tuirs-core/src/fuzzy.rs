@@ -10,13 +10,13 @@
 //! only the leftmost, so a tight run later in the text beats a scattered
 //! match at its start:
 //!
-//! - every matched character scores [`MATCH`] points;
-//! - one right after the previous match scores [`CONSECUTIVE`] more;
+//! - every matched character scores 16 points;
+//! - one right after the previous match scores 12 more;
 //! - one at a word start (the text's start, after a separator such as
 //!   space, `/`, `.`, `_`, `-`, or an uppercase letter after a lowercase
-//!   one) scores [`BOUNDARY`] more;
-//! - each character skipped between two matches costs [`GAP`];
-//! - the text's length costs a point per [`LENGTH_UNIT`] characters, so the
+//!   one) scores 10 more;
+//! - each character skipped between two matches costs 1;
+//! - the text's length costs a point per 8 characters, so the
 //!   shorter of two otherwise equal texts ranks first.
 //!
 //! Case follows the smart-case rule: a term in lowercase matches either
