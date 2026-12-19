@@ -1,0 +1,407 @@
+//! Damage-tracked screen output: [`Screen`] keeps the last frame it wrote
+//! and the frame being drawn, and writes only the cells that changed
+//! between them, as styled runs inside synchronized output so the terminal
+//! never shows half a frame.
+
+use std::io::Write;
+use std::mem;
+
+use tuirs_core::cell::{Cell, CellBuffer, CellWidth, Cursor, CursorShape, Run};
+use tuirs_core::geometry::{Rect, Size};
+use tuirs_core::style::{Attributes, Color, ColorDepth, Style, UnderlineStyle};
+
+use super::error::TerminalError;
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// Starts synchronized output (DEC mode 2026).
+const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
+
+/// Ends synchronized output.
+const SYNC_END: &[u8] = b"\x1b[?2026l";
+
+/// Hides the cursor.
+const CURSOR_HIDE: &[u8] = b"\x1b[?25l";
+
+/// Shows the cursor.
+const CURSOR_SHOW: &[u8] = b"\x1b[?25h";
+
+/// Moves home and erases the whole screen.
+const CLEAR_SCREEN: &[u8] = b"\x1b[H\x1b[2J";
+
+/// Resets every SGR attribute.
+const SGR_RESET: &[u8] = b"\x1b[0m";
+
+/// The SGR codes of the attributes, in the order they are written.
+const ATTRIBUTE_CODES: [(Attributes, u8); 6] = [
+    (Attributes::BOLD, 1),
+    (Attributes::DIM, 2),
+    (Attributes::ITALIC, 3),
+    (Attributes::REVERSED, 7),
+    (Attributes::HIDDEN, 8),
+    (Attributes::STRIKE, 9),
+];
+
+/// The DECSCUSR shapes of a steady bar, block, and underline cursor.
+const SHAPE_BAR: u8 = 6;
+const SHAPE_BLOCK: u8 = 2;
+const SHAPE_UNDERLINE: u8 = 4;
+
+/// The first SGR code of the eight normal foreground colours.
+const FG_BASE: u8 = 30;
+
+/// The first SGR code of the eight bright foreground colours.
+const FG_BRIGHT_BASE: u8 = 90;
+
+/// How far the background codes sit above the foreground ones.
+const BG_OFFSET: u8 = 10;
+
+/// The number of normal (and of bright) named colours.
+const NAMED_COLORS: u8 = 8;
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// A terminal screen drawn frame by frame through a pair of cell buffers.
+#[derive(Debug)]
+pub struct Screen<W: Write> {
+    /// The frame being drawn.
+    back: CellBuffer,
+    /// How many colours the terminal shows.
+    depth: ColorDepth,
+    /// The last frame written.
+    front: CellBuffer,
+    /// Whether the next present must repaint every cell.
+    invalidated: bool,
+    /// Where the bytes go.
+    writer: W,
+}
+
+// ========================================================================
+// Screen Implementations
+// ========================================================================
+
+impl<W: Write> Screen<W> {
+    /// A screen of `size` writing to `writer` in colours of `depth`. Its
+    /// first present repaints every cell.
+    pub fn new(writer: W, size: Size, depth: ColorDepth) -> Self {
+        Self {
+            back: CellBuffer::new(size),
+            depth,
+            front: CellBuffer::new(size),
+            invalidated: true,
+            writer,
+        }
+    }
+
+    /// The size in cells.
+    pub fn size(&self) -> Size {
+        self.back.size()
+    }
+
+    /// The whole screen as a rect at the origin.
+    pub fn area(&self) -> Rect {
+        self.back.area()
+    }
+
+    /// The buffer the next frame is drawn into; cleared on each call.
+    pub fn begin_frame(&mut self) -> &mut CellBuffer {
+        self.back.clear();
+        &mut self.back
+    }
+
+    /// Diffs the drawn frame against the last, writes the changes, then
+    /// swaps, so the drawn frame becomes [`Screen::last_frame`].
+    pub fn present(&mut self) -> Result<(), TerminalError> {
+        let mut out = Vec::new();
+        let repaint = self.invalidated;
+        let runs: Vec<Run<'_>> = match repaint {
+            true => self.back.diff(&CellBuffer::default()).collect(),
+            false => self.back.diff(&self.front).collect(),
+        };
+        if !runs.is_empty() || repaint {
+            out.extend_from_slice(SYNC_BEGIN);
+            out.extend_from_slice(CURSOR_HIDE);
+            if repaint {
+                out.extend_from_slice(CLEAR_SCREEN);
+            }
+            write_runs(&mut out, &runs, self.depth);
+            write_cursor(&mut out, self.back.cursor());
+            out.extend_from_slice(SYNC_END);
+        } else {
+            write_cursor(&mut out, self.back.cursor());
+        }
+        self.writer.write_all(&out)?;
+        self.writer.flush()?;
+        mem::swap(&mut self.front, &mut self.back);
+        self.invalidated = false;
+        Ok(())
+    }
+
+    /// The last frame written: what the terminal shows, for selection and
+    /// copy.
+    pub fn last_frame(&self) -> &CellBuffer {
+        &self.front
+    }
+
+    /// Changes the size to `size` and repaints every cell on the next present.
+    pub fn resize(&mut self, size: Size) {
+        self.back.resize(size);
+        self.front.resize(size);
+        self.invalidated = true;
+    }
+
+    /// Forces the next present to repaint every cell, after something
+    /// outside the screen (an external editor) drew on the terminal.
+    pub fn invalidate(&mut self) {
+        self.invalidated = true;
+    }
+
+    /// Writes bytes outside the cell grid (title, OSC 52, notifications).
+    pub fn write_raw(&mut self, bytes: &[u8]) -> Result<(), TerminalError> {
+        self.writer.write_all(bytes)?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// The writer the screen writes to.
+    pub fn writer(&self) -> &W {
+        &self.writer
+    }
+
+    /// The writer the screen writes to, to change.
+    pub fn writer_mut(&mut self) -> &mut W {
+        &mut self.writer
+    }
+}
+
+// ========================================================================
+// Functions
+// ========================================================================
+
+/// Writes `runs` to `out` as cursor moves and styled text, starting a new
+/// SGR only where the style changes, and resets the style after.
+fn write_runs(out: &mut Vec<u8>, runs: &[Run<'_>], depth: ColorDepth) {
+    let mut current: Option<Style> = None;
+    for run in runs {
+        write_move(out, run.x, run.y);
+        for cell in run.cells {
+            write_cell(out, cell, &mut current, depth);
+        }
+    }
+    if current.is_some() {
+        out.extend_from_slice(SGR_RESET);
+    }
+}
+
+/// Writes one cell, preceded by an SGR when its style differs from
+/// `current`. A continuation cell writes nothing: its wide cell drew it.
+fn write_cell(out: &mut Vec<u8>, cell: &Cell, current: &mut Option<Style>, depth: ColorDepth) {
+    if cell.width == CellWidth::Continuation {
+        return;
+    }
+    if *current != Some(cell.style) {
+        write_sgr(out, cell.style, depth);
+        *current = Some(cell.style);
+    }
+    out.extend_from_slice(cell.symbol.to_string().as_bytes());
+}
+
+/// Writes the cursor move to column `x`, row `y` (CUP, 1-based).
+fn write_move(out: &mut Vec<u8>, x: u16, y: u16) {
+    out.extend_from_slice(format!("\x1b[{};{}H", u32::from(y) + 1, u32::from(x) + 1).as_bytes());
+}
+
+/// Writes the SGR that sets exactly `style`, from a reset.
+fn write_sgr(out: &mut Vec<u8>, style: Style, depth: ColorDepth) {
+    let mut codes = vec![String::from("0")];
+    for (attribute, code) in ATTRIBUTE_CODES {
+        if style.attributes.contains(attribute) {
+            codes.push(code.to_string());
+        }
+    }
+    if let Some(code) = style.underline.and_then(underline_code) {
+        codes.push(code.to_string());
+    }
+    if let Some(code) = style
+        .fg
+        .and_then(|color| color_code(color.downgrade(depth), 0))
+    {
+        codes.push(code);
+    }
+    if let Some(code) = style
+        .bg
+        .and_then(|color| color_code(color.downgrade(depth), BG_OFFSET))
+    {
+        codes.push(code);
+    }
+    out.extend_from_slice(format!("\x1b[{}m", codes.join(";")).as_bytes());
+}
+
+/// The SGR code of `underline`, or `None` for no underline.
+fn underline_code(underline: UnderlineStyle) -> Option<&'static str> {
+    match underline {
+        UnderlineStyle::Curly => Some("4:3"),
+        UnderlineStyle::Dashed => Some("4:5"),
+        UnderlineStyle::Dotted => Some("4:4"),
+        UnderlineStyle::Double => Some("4:2"),
+        UnderlineStyle::None => None,
+        UnderlineStyle::Single => Some("4"),
+    }
+}
+
+/// The SGR code of `color` as a foreground, or as a background when
+/// `offset` is [`BG_OFFSET`]; `None` for the default colour.
+fn color_code(color: Color, offset: u8) -> Option<String> {
+    let extended = FG_BASE + offset + NAMED_COLORS;
+    match color {
+        Color::Indexed(index) if index < NAMED_COLORS => {
+            Some((FG_BASE + offset + index).to_string())
+        }
+        Color::Indexed(index) if index < 2 * NAMED_COLORS => {
+            Some((FG_BRIGHT_BASE + offset + index - NAMED_COLORS).to_string())
+        }
+        Color::Indexed(index) => Some(format!("{extended};5;{index}")),
+        Color::Rgb(rgb) => Some(format!("{extended};2;{};{};{}", rgb.r, rgb.g, rgb.b)),
+        _ => None,
+    }
+}
+
+/// Writes the cursor: moved and shown in its shape, or left hidden.
+fn write_cursor(out: &mut Vec<u8>, cursor: Option<Cursor>) {
+    let Some(cursor) = cursor else {
+        out.extend_from_slice(CURSOR_HIDE);
+        return;
+    };
+    write_move(out, cursor.position.x, cursor.position.y);
+    let shape = match cursor.shape {
+        CursorShape::Bar => SHAPE_BAR,
+        CursorShape::Block => SHAPE_BLOCK,
+        CursorShape::Underline => SHAPE_UNDERLINE,
+    };
+    out.extend_from_slice(format!("\x1b[{shape} q").as_bytes());
+    out.extend_from_slice(CURSOR_SHOW);
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+#[cfg(test)]
+mod tests {
+    use tuirs_core::geometry::Point;
+    use tuirs_core::style::Rgb;
+
+    use super::*;
+
+    fn screen(width: u16, height: u16) -> Screen<Vec<u8>> {
+        Screen::new(Vec::new(), Size::new(width, height), ColorDepth::TrueColor)
+    }
+
+    fn written(screen: &mut Screen<Vec<u8>>) -> String {
+        String::from_utf8(mem::take(screen.writer_mut())).unwrap_or_default()
+    }
+
+    fn draw(screen: &mut Screen<Vec<u8>>, rows: &[&str], style: Style) {
+        let frame = screen.begin_frame();
+        for (y, row) in (0..).zip(rows) {
+            frame.set_str(Rect::new(0, y, frame.size().width, 1), row, style);
+        }
+    }
+
+    #[test]
+    fn test_first_frame_writes_every_row_inside_synchronized_output() {
+        let mut screen = screen(3, 2);
+        draw(&mut screen, &["ab", "cd"], Style::new());
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert!(bytes.starts_with("\x1b[?2026h"), "{bytes:?}");
+        assert!(bytes.ends_with("\x1b[?2026l"), "{bytes:?}");
+        assert!(bytes.contains("\x1b[1;1H") && bytes.contains("ab "));
+        assert!(bytes.contains("\x1b[2;1H") && bytes.contains("cd "));
+    }
+
+    #[test]
+    fn test_unchanged_frame_writes_nothing_but_the_cursor() {
+        let mut screen = screen(4, 1);
+        draw(&mut screen, &["ab"], Style::new());
+        screen.present().unwrap();
+        written(&mut screen);
+        draw(&mut screen, &["ab"], Style::new());
+        screen.present().unwrap();
+        assert_eq!(written(&mut screen), "\x1b[?25l");
+    }
+
+    #[test]
+    fn test_changed_cell_writes_only_its_run() {
+        let mut screen = screen(6, 2);
+        draw(&mut screen, &["abcdef", "ghijkl"], Style::new());
+        screen.present().unwrap();
+        written(&mut screen);
+        draw(&mut screen, &["abcdef", "ghiXkl"], Style::new());
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert!(bytes.contains("\x1b[2;4H\x1b[0mX\x1b[0m"), "{bytes:?}");
+        assert!(
+            !bytes.contains("abc") && !bytes.contains("ghi"),
+            "{bytes:?}"
+        );
+    }
+
+    #[test]
+    fn test_adjacent_cells_with_one_style_share_a_single_sgr() {
+        let mut screen = screen(5, 1);
+        let red = Style::new().fg(Color::Indexed(1)).with(Attributes::BOLD);
+        draw(&mut screen, &["hello"], red);
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert_eq!(bytes.matches("\x1b[0;1;31m").count(), 1, "{bytes:?}");
+        assert!(bytes.contains("\x1b[0;1;31mhello"));
+    }
+
+    #[test]
+    fn test_completed_frame_stays_readable_after_present() {
+        let mut screen = screen(4, 1);
+        draw(&mut screen, &["hi"], Style::new());
+        screen.present().unwrap();
+        assert_eq!(screen.last_frame().row_text(0), "hi  ");
+        screen.begin_frame();
+        assert_eq!(
+            screen.last_frame().row_text(0),
+            "hi  ",
+            "drawing does not touch it"
+        );
+    }
+
+    #[test]
+    fn test_rgb_is_downgraded_when_depth_is_indexed() {
+        let mut screen = Screen::new(Vec::new(), Size::new(1, 1), ColorDepth::Indexed256);
+        draw(
+            &mut screen,
+            &["x"],
+            Style::new().fg(Color::Rgb(Rgb::new(255, 135, 0))),
+        );
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert!(bytes.contains("38;5;208"), "{bytes:?}");
+        assert!(!bytes.contains("38;2;"), "{bytes:?}");
+    }
+
+    #[test]
+    fn test_wide_cluster_is_written_once_and_cursor_is_shown_in_its_shape() {
+        let mut screen = screen(4, 1);
+        let frame = screen.begin_frame();
+        frame.set_str(Rect::new(0, 0, 4, 1), "漢a", Style::new());
+        frame.set_cursor(Some(Cursor {
+            position: Point::new(3, 0),
+            shape: CursorShape::Bar,
+        }));
+        screen.present().unwrap();
+        let bytes = written(&mut screen);
+        assert!(bytes.contains("漢a "), "{bytes:?}");
+        assert!(bytes.contains("\x1b[1;4H\x1b[6 q\x1b[?25h"), "{bytes:?}");
+    }
+}

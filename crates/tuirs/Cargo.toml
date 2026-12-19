@@ -1,0 +1,19 @@
+[package]
+name = "tuirs"
+description = "A terminal UI workspace whose frame cost follows the visible rows, not the transcript length."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+event-stream = ["crossterm/event-stream", "dep:futures-core"]
+
+[dependencies]
+crossterm.workspace = true
+futures-core = { workspace = true, optional = true }
+thiserror.workspace = true
+tuirs-core.workspace = true
+
+[lints]
+workspace = true

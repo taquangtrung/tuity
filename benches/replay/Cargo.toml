@@ -1,0 +1,23 @@
+[package]
+name = "tuirs-bench"
+description = "Transcript replay benchmark: the ratatui baseline against tuirs."
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version = "1.86"
+version.workspace = true
+
+[dependencies]
+ratatui.workspace = true
+tuirs.workspace = true
+tuirs-core.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "replay"
+harness = false
+
+[lints]
+workspace = true

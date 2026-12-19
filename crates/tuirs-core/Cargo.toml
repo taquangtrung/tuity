@@ -1,0 +1,15 @@
+[package]
+name = "tuirs-core"
+description = "Terminal-free core of tuirs: geometry, style, keys, text layout, and cells."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true

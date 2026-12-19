@@ -1,0 +1,5 @@
+# Pinned so every build uses the same compiler, formatter, and lints.
+# The crates' MSRV is `rust-version` in Cargo.toml; check it with `cargo +1.85 check`.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
