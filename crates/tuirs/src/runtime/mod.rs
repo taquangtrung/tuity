@@ -269,7 +269,7 @@ impl<A: Application, W: Write> Driver<A, W> {
         let mut cx = EventCx::new(&mut state, &mut self.focus);
         let wake = self.app.about_to_wait(&mut cx);
         self.absorb(state);
-        self.wake = earliest(self.wake, wake);
+        self.wake = wake;
         Ok(())
     }
 
@@ -502,6 +502,23 @@ mod tests {
         driver.clock_mut().advance(DEFAULT_FRAME_INTERVAL);
         driver.turn().unwrap();
         assert_eq!(driver.frames_drawn(), 2, "one frame for all five");
+    }
+
+    #[test]
+    fn test_wake_the_app_withdrew_does_not_draw_a_frame() {
+        let start = Instant::now();
+        let screen = Screen::new(Vec::new(), Size::new(4, 1), ColorDepth::TrueColor);
+        let probe = Probe {
+            wake_at: Some(start + Duration::from_secs(1)),
+            ..Probe::default()
+        };
+        let mut driver = Driver::new(probe, screen, Clock::Manual(start), Duration::ZERO);
+        driver.turn().unwrap();
+        driver.message(7);
+        assert_eq!(driver.turn().unwrap(), None, "the second frame asked for no wake");
+        driver.clock_mut().advance(Duration::from_secs(1));
+        driver.turn().unwrap();
+        assert_eq!(driver.frames_drawn(), 2);
     }
 
     #[test]
