@@ -1,0 +1,62 @@
+# Every platform runs the same gate: format, lint, tests (the layers test,
+# the examples' tests, and the guides' doctests among them), the examples
+# built, and the docs built with warnings as errors. The MSRV job checks
+# that the published crates still compile on `rust-version`.
+#
+# The toolchain comes from rust-toolchain.toml: `rustup toolchain install`
+# with no name installs the pinned version and its components.
+#
+# Benchmarks do not run here; docs/benchmarks/README.md says how to run them.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --features tuirs/testing,tuirs/event-stream -- -D warnings
+      - name: Test
+        run: cargo test --workspace --features tuirs/testing
+      - name: Build the examples
+        run: cargo build -p tuirs --examples --features testing
+      - name: Build the docs
+        run: cargo doc --workspace --no-deps --features tuirs/testing
+
+  msrv:
+    name: MSRV (1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the MSRV toolchain
+        run: rustup toolchain install 1.85 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the published crates
+        run: cargo +1.85 check -p tuirs -p tuirs-core --all-targets --features tuirs/testing,tuirs/event-stream
