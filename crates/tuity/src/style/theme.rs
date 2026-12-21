@@ -1,0 +1,341 @@
+//! [`Theme`]: one [`Style`] per semantic [`Role`], and the spinner's
+//! frames, with dark and light presets. Widgets ask for a role, never for
+//! a colour, so a theme change restyles every widget at once.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use super::{Attributes, Color, Style, UnderlineStyle};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// The braille spinner both presets use.
+const BRAILLE_SPINNER: &[Cow<'static, str>] = &[
+    Cow::Borrowed("⠋"),
+    Cow::Borrowed("⠙"),
+    Cow::Borrowed("⠹"),
+    Cow::Borrowed("⠸"),
+    Cow::Borrowed("⠼"),
+    Cow::Borrowed("⠴"),
+    Cow::Borrowed("⠦"),
+    Cow::Borrowed("⠧"),
+    Cow::Borrowed("⠇"),
+    Cow::Borrowed("⠏"),
+];
+
+/// The named ANSI colours the presets use.
+const RED: Color = Color::Indexed(1);
+const GREEN: Color = Color::Indexed(2);
+const YELLOW: Color = Color::Indexed(3);
+const BLUE: Color = Color::Indexed(4);
+const CYAN: Color = Color::Indexed(6);
+const GREY: Color = Color::Indexed(8);
+const DARK_SELECTION: Color = Color::Indexed(238);
+const LIGHT_SELECTION: Color = Color::Indexed(252);
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// The styles and spinner frames every widget draws with. Start from a
+/// preset and change it with [`Theme::with_style`] and
+/// [`Theme::with_spinner`]; frames may be built at runtime, as when a theme
+/// is loaded from a file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Theme {
+    /// The style of each [`Role::Custom`] the app has set.
+    custom: BTreeMap<&'static str, Style>,
+    /// The frames a spinner cycles through.
+    spinner: SpinnerFrames,
+    /// The style of each role.
+    styles: RoleStyles,
+}
+
+/// The frames of a spinner, borrowed from a preset or owned.
+type SpinnerFrames = Cow<'static, [Cow<'static, str>]>;
+
+/// One [`Style`] per built-in [`Role`]; a [`Role::Custom`] lives in the
+/// [`Theme`] instead.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct RoleStyles {
+    /// [`Role::Accent`].
+    pub accent: Style,
+    /// [`Role::Border`].
+    pub border: Style,
+    /// [`Role::Dim`].
+    pub dim: Style,
+    /// [`Role::Disabled`].
+    pub disabled: Style,
+    /// [`Role::Error`].
+    pub error: Style,
+    /// [`Role::Info`].
+    pub info: Style,
+    /// [`Role::Link`].
+    pub link: Style,
+    /// [`Role::Placeholder`].
+    pub placeholder: Style,
+    /// [`Role::Selection`].
+    pub selection: Style,
+    /// [`Role::Success`].
+    pub success: Style,
+    /// [`Role::Text`].
+    pub text: Style,
+    /// [`Role::Title`].
+    pub title: Style,
+    /// [`Role::Warning`].
+    pub warning: Style,
+}
+
+/// What a piece of a widget is, for choosing its style.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum Role {
+    /// What draws the eye: a match, the cursor row, a key hint.
+    Accent,
+    /// Borders and rules.
+    Border,
+    /// A part the app names itself, as `Role::Custom("diff.added")`, set
+    /// with [`Theme::with_style`]; drawn as [`Role::Text`] until set.
+    Custom(&'static str),
+    /// De-emphasized text.
+    Dim,
+    /// Controls that cannot be used now: a disabled button or menu item.
+    Disabled,
+    /// Errors.
+    Error,
+    /// Neutral notices, neither good nor bad news.
+    Info,
+    /// Hyperlinks.
+    Link,
+    /// Hint text standing in for an empty field's value.
+    Placeholder,
+    /// Selected text and rows, laid over their own style.
+    Selection,
+    /// Good news: a passed check, a finished task.
+    Success,
+    /// Body text.
+    Text,
+    /// Titles.
+    Title,
+    /// Warnings.
+    Warning,
+}
+
+// ========================================================================
+// Theme Implementations
+// ========================================================================
+
+impl Theme {
+    /// The preset for a dark terminal background.
+    pub const fn dark() -> Self {
+        Self {
+            custom: BTreeMap::new(),
+            spinner: Cow::Borrowed(BRAILLE_SPINNER),
+            styles: RoleStyles {
+                accent: Style::new().fg(CYAN).with(Attributes::BOLD),
+                border: Style::new().fg(GREY),
+                dim: Style::new().with(Attributes::DIM),
+                disabled: Style::new().fg(GREY),
+                error: Style::new().fg(RED),
+                info: Style::new().fg(CYAN),
+                link: Style::new().fg(CYAN).underlined(UnderlineStyle::Single),
+                placeholder: Style::new().fg(GREY).with(Attributes::ITALIC),
+                selection: Style::new().bg(DARK_SELECTION),
+                success: Style::new().fg(GREEN),
+                text: Style::new(),
+                title: Style::new().with(Attributes::BOLD),
+                warning: Style::new().fg(YELLOW),
+            },
+        }
+    }
+
+    /// The preset for a light terminal background.
+    pub const fn light() -> Self {
+        Self {
+            custom: BTreeMap::new(),
+            spinner: Cow::Borrowed(BRAILLE_SPINNER),
+            styles: RoleStyles {
+                accent: Style::new().fg(BLUE).with(Attributes::BOLD),
+                border: Style::new().fg(GREY),
+                dim: Style::new().with(Attributes::DIM),
+                disabled: Style::new().fg(GREY),
+                error: Style::new().fg(RED),
+                info: Style::new().fg(BLUE),
+                link: Style::new().fg(BLUE).underlined(UnderlineStyle::Single),
+                placeholder: Style::new().fg(GREY).with(Attributes::ITALIC),
+                selection: Style::new().bg(LIGHT_SELECTION),
+                success: Style::new().fg(GREEN),
+                text: Style::new(),
+                title: Style::new().with(Attributes::BOLD),
+                warning: Style::new().fg(YELLOW),
+            },
+        }
+    }
+
+    /// The frames a spinner cycles through.
+    pub fn spinner(&self) -> &[Cow<'static, str>] {
+        &self.spinner
+    }
+
+    /// The style of every role.
+    pub const fn styles(&self) -> &RoleStyles {
+        &self.styles
+    }
+
+    /// This theme with `frames` for its spinner.
+    #[must_use]
+    pub fn with_spinner<F>(mut self, frames: impl IntoIterator<Item = F>) -> Self
+    where
+        F: Into<Cow<'static, str>>,
+    {
+        self.spinner = frames.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// This theme drawing `role` in `style`, custom roles included.
+    #[must_use]
+    pub fn with_style(mut self, role: Role, style: Style) -> Self {
+        match (role, self.styles.get_mut(role)) {
+            (_, Some(slot)) => *slot = style,
+            (Role::Custom(name), None) => {
+                self.custom.insert(name, style);
+            }
+            (_, None) => {}
+        }
+        self
+    }
+
+    /// This theme with `styles` for every role.
+    #[must_use]
+    pub fn with_styles(mut self, styles: RoleStyles) -> Self {
+        self.styles = styles;
+        self
+    }
+
+    /// The style of `role`; an unset [`Role::Custom`] answers
+    /// [`Role::Text`].
+    pub fn style(&self, role: Role) -> Style {
+        let style = match role {
+            Role::Custom(name) => self.custom.get(name),
+            _ => self.styles.get(role),
+        };
+        style.copied().unwrap_or(self.styles.text)
+    }
+
+    /// The style set for the custom role `name`, or `None` when it is unset,
+    /// for a part that falls back to a style of its own choosing.
+    pub fn custom_style(&self, name: &str) -> Option<Style> {
+        self.custom.get(name).copied()
+    }
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::dark()
+    }
+}
+
+// ========================================================================
+// RoleStyles Implementations
+// ========================================================================
+
+impl RoleStyles {
+    /// The style of `role`, or `None` for a [`Role::Custom`], which the
+    /// [`Theme`] holds.
+    pub const fn get(&self, role: Role) -> Option<&Style> {
+        let style = match role {
+            Role::Accent => &self.accent,
+            Role::Border => &self.border,
+            Role::Dim => &self.dim,
+            Role::Disabled => &self.disabled,
+            Role::Error => &self.error,
+            Role::Info => &self.info,
+            Role::Link => &self.link,
+            Role::Placeholder => &self.placeholder,
+            Role::Selection => &self.selection,
+            Role::Success => &self.success,
+            Role::Text => &self.text,
+            Role::Title => &self.title,
+            Role::Warning => &self.warning,
+            Role::Custom(_) => return None,
+        };
+        Some(style)
+    }
+
+    /// The style of `role`, to change, or `None` for a [`Role::Custom`],
+    /// which the [`Theme`] holds.
+    pub const fn get_mut(&mut self, role: Role) -> Option<&mut Style> {
+        let style = match role {
+            Role::Accent => &mut self.accent,
+            Role::Border => &mut self.border,
+            Role::Dim => &mut self.dim,
+            Role::Disabled => &mut self.disabled,
+            Role::Error => &mut self.error,
+            Role::Info => &mut self.info,
+            Role::Link => &mut self.link,
+            Role::Placeholder => &mut self.placeholder,
+            Role::Selection => &mut self.selection,
+            Role::Success => &mut self.success,
+            Role::Text => &mut self.text,
+            Role::Title => &mut self.title,
+            Role::Warning => &mut self.warning,
+            Role::Custom(_) => return None,
+        };
+        Some(style)
+    }
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_with_style_changes_only_its_role() {
+        let warm = Style::new().fg(RED);
+        let theme = Theme::dark().with_style(Role::Accent, warm);
+        assert_eq!(theme.style(Role::Accent), warm);
+        assert_eq!(theme.style(Role::Error), Theme::dark().style(Role::Error));
+    }
+
+    #[test]
+    fn test_spinner_frames_built_at_runtime_replace_the_preset() {
+        let frames = vec![String::from("-"), String::from("+")];
+        let theme = Theme::light().with_spinner(frames);
+        assert_eq!(theme.spinner(), ["-", "+"]);
+    }
+
+    #[test]
+    fn test_new_roles_return_their_preset_styles() {
+        let dark = Theme::dark();
+        assert_eq!(dark.style(Role::Success), Style::new().fg(GREEN));
+        assert_eq!(dark.style(Role::Info), Style::new().fg(CYAN));
+        assert_eq!(dark.style(Role::Disabled), Style::new().fg(GREY));
+        let light = Theme::light();
+        let link = Style::new().fg(BLUE).underlined(UnderlineStyle::Single);
+        assert_eq!(light.style(Role::Link), link);
+        let hint = Style::new().fg(GREY).with(Attributes::ITALIC);
+        assert_eq!(light.style(Role::Placeholder), hint);
+    }
+
+    #[test]
+    fn test_custom_role_takes_its_style_and_falls_back_to_text_unset() {
+        let added = Style::new().fg(GREEN);
+        let text = Style::new().with(Attributes::ITALIC);
+        let theme = Theme::dark()
+            .with_style(Role::Text, text)
+            .with_style(Role::Custom("diff.added"), added);
+        assert_eq!(theme.style(Role::Custom("diff.added")), added);
+        assert_eq!(theme.style(Role::Custom("diff.removed")), text);
+        assert_eq!(
+            theme.styles(),
+            Theme::dark().with_style(Role::Text, text).styles()
+        );
+    }
+}

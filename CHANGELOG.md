@@ -1,0 +1,13 @@
+# Changelog
+
+## [0.0.1] - 2026-12-22
+
+- Add the `Widget` contract, the focus tree, popups, and the event loop (`run`, `Driver`).
+- Add `Transcript`, a virtualized list whose frame cost follows the rows on screen.
+- Add the stock widgets: `List`, `Table`, `Tabs`, `Picker`, `Select`, `TextField`, `TextArea`, and more.
+- Add rebindable keymaps, with key sequences such as `g g`.
+- Add the view tier: `App`, layout, `scroll` containers, layers, and controls.
+- Add an inline viewport that commits finished rows to the terminal's scrollback.
+- Add OSC 8 hyperlinks in transcripts.
+- Add Markdown rendering and `MarkdownLog` behind `markdown`, and highlighted code behind `syntax`.
+- Add `TestWindow` and `TreeWindow` for headless tests behind `testing`.

@@ -1,0 +1,133 @@
+[package]
+name = "tuity"
+description = "A terminal UI library whose frame cost follows the visible rows, not the transcript length."
+authors.workspace = true
+categories.workspace = true
+edition.workspace = true
+include = ["Cargo.toml", "LICENSE-APACHE", "LICENSE-MIT", "examples/*.rs", "src/**/*.rs", "tests/**/*.rs"]
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+event-stream = ["crossterm/event-stream", "dep:futures-core"]
+markdown = ["dep:pulldown-cmark"]
+syntax = ["markdown", "dep:syntactic", "syntactic/grammars"]
+testing = []
+
+[dependencies]
+crossterm.workspace = true
+futures-core = { workspace = true, optional = true }
+pulldown-cmark = { workspace = true, optional = true }
+syntactic = { workspace = true, optional = true }
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[[example]]
+name = "block"
+test = true
+
+[[example]]
+name = "chat"
+required-features = ["markdown"]
+test = true
+
+[[example]]
+name = "context_menu"
+test = true
+
+[[example]]
+name = "hyperlinks"
+test = true
+
+[[example]]
+name = "inline_chat"
+required-features = ["markdown"]
+test = true
+
+[[example]]
+name = "keymap"
+test = true
+
+[[example]]
+name = "markdown"
+required-features = ["markdown"]
+test = true
+
+[[example]]
+name = "list"
+test = true
+
+[[example]]
+name = "paragraph"
+test = true
+
+[[example]]
+name = "picker"
+test = true
+
+[[example]]
+name = "popup"
+test = true
+
+[[example]]
+name = "rule"
+test = true
+
+[[example]]
+name = "scroll"
+test = true
+
+[[example]]
+name = "spinner"
+test = true
+
+[[example]]
+name = "status_line"
+test = true
+
+[[example]]
+name = "table"
+test = true
+
+[[example]]
+name = "tabs"
+test = true
+
+[[example]]
+name = "text_area"
+test = true
+
+[[example]]
+name = "text_field"
+test = true
+
+[[example]]
+name = "transcript"
+test = true
+
+[[example]]
+name = "dialog"
+test = true
+
+[[example]]
+name = "form"
+test = true
+
+[[example]]
+name = "view_chat"
+test = true

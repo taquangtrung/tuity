@@ -1,0 +1,37 @@
+[package]
+name = "tuity-bench"
+description = "Benchmarks: transcript replay against a rebuild-every-frame baseline, and the view tier."
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+tuity = { workspace = true, features = ["syntax"] }
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "list_table"
+harness = false
+
+[[bench]]
+name = "markdown_stream"
+harness = false
+
+[[bench]]
+name = "replay"
+harness = false
+
+[[bench]]
+name = "view_form"
+harness = false
+
+[[bench]]
+name = "view_scroll"
+harness = false
+
+[lints]
+workspace = true

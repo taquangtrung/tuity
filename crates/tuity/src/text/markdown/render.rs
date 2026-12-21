@@ -1,0 +1,939 @@
+//! Markdown rendered into styled [`Text`] for a transcript block, with list
+//! and quote rows wrapped under their markers.
+
+use std::mem;
+use std::ops::Range;
+use std::sync::Arc;
+
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
+
+use super::EXTENSIONS;
+use crate::style::{Attributes, Role, Style, Theme};
+use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
+#[cfg(feature = "syntax")]
+use crate::text::syntax::SyntaxHighlighter;
+use crate::text::width::width;
+use crate::text::{Line, Span, Text, WrapMode, wrap};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// The marker of an unordered list item.
+const BULLET: &str = "• ";
+
+/// What follows the number of an ordered list item.
+const ORDERED_SUFFIX: &str = ". ";
+
+/// The bar before each row of a block quote.
+const QUOTE_BAR: &str = "│ ";
+
+/// The marker of a task list item that is done.
+const TASK_DONE: &str = "[x] ";
+
+/// The marker of a task list item that is open.
+const TASK_OPEN: &str = "[ ] ";
+
+/// The character a heading's level is shown in, once per level.
+const HEADING_MARK: char = '#';
+
+/// The character a thematic break and a table's header rule are drawn in.
+const RULE: char = '─';
+
+/// What separates two table cells in a row.
+const CELL_SEPARATOR: &str = " │ ";
+
+/// Where two cells' rules meet under a table's header.
+const RULE_JOIN: &str = "─┼─";
+
+/// The fewest columns text is wrapped to when its prefixes fill the width.
+const MIN_WRAP_WIDTH: u16 = 1;
+
+/// The role of code, inline and in blocks.
+const CODE_ROLE: Role = Role::Info;
+
+/// The role under a highlighted code block's syntax styles.
+#[cfg(feature = "syntax")]
+const HIGHLIGHTED_CODE_ROLE: Role = Role::Text;
+
+/// The role of headings and table headers.
+const HEADING_ROLE: Role = Role::Title;
+
+/// The role of list and task markers.
+const MARKER_ROLE: Role = Role::Accent;
+
+/// The role of quote bars, thematic breaks, and table rules.
+const RULE_ROLE: Role = Role::Border;
+
+/// The role of HTML, shown as written.
+const HTML_ROLE: Role = Role::Dim;
+
+/// The role of the language label above a fenced code block.
+const LABEL_ROLE: Role = Role::Dim;
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// The state of one render: the blocks open around the current event,
+/// the inline run being built, and the lines built so far.
+struct Renderer<'t> {
+    /// The text of the open code block, or `None` outside one.
+    code: Option<String>,
+    /// The language the open code block's fence names, if any.
+    code_language: Option<String>,
+    /// The open list items and block quotes, outermost first.
+    containers: Vec<Container>,
+    /// The spans of the paragraph, heading, or cell being built.
+    inline: Vec<Span>,
+    /// Highlights code blocks whose fence names a language, if set.
+    #[cfg(feature = "syntax")]
+    highlighter: Option<&'t SyntaxHighlighter>,
+    /// The lines built so far.
+    lines: Vec<Line>,
+    /// The targets of the open links, innermost last.
+    links: Vec<Arc<str>>,
+    /// The next number of each open list, `None` for an unordered one.
+    lists: Vec<Option<u64>>,
+    /// A blank line owed before the next block, under the containers
+    /// that were open when the last block ended.
+    pending_gap: Option<usize>,
+    /// The styles of the open inline tags, innermost last.
+    styles: Vec<Style>,
+    /// The open table, or `None` outside one.
+    table: Option<Table>,
+    /// The theme the styles come from.
+    theme: &'t Theme,
+    /// The width the block is rendered at.
+    width: u16,
+}
+
+/// A block that puts a prefix before every row inside it.
+enum Container {
+    /// A list item, its marker shown once and then its indent.
+    Item(Item),
+    /// A block quote, its bar before every row.
+    Quote,
+}
+
+/// An open list item.
+struct Item {
+    /// The columns its marker takes, which its later rows are indented by.
+    indent: usize,
+    /// The marker, until its first row takes it.
+    marker: Option<String>,
+}
+
+/// An open table: its cells, kept until the end sizes the columns.
+struct Table {
+    /// How each column's cells sit in it.
+    alignments: Vec<Alignment>,
+    /// The rows in the table's head.
+    head_rows: usize,
+    /// Each row's cells, each cell its spans.
+    rows: Vec<Vec<Vec<Span>>>,
+}
+
+// ========================================================================
+// Renderer Implementations
+// ========================================================================
+
+impl<'t> Renderer<'t> {
+    /// A render at `width` in `theme`'s styles.
+    fn new(width: u16, theme: &'t Theme) -> Self {
+        Self {
+            code: None,
+            code_language: None,
+            containers: Vec::new(),
+            inline: Vec::new(),
+            #[cfg(feature = "syntax")]
+            highlighter: None,
+            lines: Vec::new(),
+            links: Vec::new(),
+            lists: Vec::new(),
+            pending_gap: None,
+            styles: Vec::new(),
+            table: None,
+            theme,
+            width,
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // Events
+    // --------------------------------------------------------------------
+
+    /// Applies one parser event.
+    fn apply(&mut self, event: Event<'_>) {
+        match event {
+            Event::Start(tag) => self.open(tag),
+            Event::End(tag) => self.close(tag),
+            Event::Text(text) => self.push_text(&text),
+            Event::Code(code) | Event::InlineMath(code) | Event::DisplayMath(code) => {
+                let style = self.style().patch(self.theme.style(CODE_ROLE));
+                self.push_span(&code, style);
+            }
+            Event::Html(html) | Event::InlineHtml(html) => {
+                let style = self.style().patch(self.theme.style(HTML_ROLE));
+                self.push_span(&html, style);
+            }
+            Event::FootnoteReference(label) => {
+                let style = self.style();
+                self.push_span(&format!("[^{label}]"), style);
+            }
+            Event::SoftBreak => {
+                let style = self.style();
+                self.push_span(" ", style);
+            }
+            Event::HardBreak => {
+                let style = self.style();
+                self.push_span("\n", style);
+            }
+            Event::Rule => self.push_rule(),
+            Event::TaskListMarker(done) => {
+                let marker = if done { TASK_DONE } else { TASK_OPEN };
+                let style = self.theme.style(MARKER_ROLE);
+                self.push_span(marker, style);
+            }
+        }
+    }
+
+    /// Opens the block or inline `tag`.
+    fn open(&mut self, tag: Tag<'_>) {
+        match tag {
+            Tag::Heading { level, .. } => {
+                let title = self.theme.style(HEADING_ROLE);
+                self.styles.push(title);
+                let mark = HEADING_MARK.to_string().repeat(heading_depth(level));
+                self.push_span(&format!("{mark} "), title);
+            }
+            Tag::BlockQuote(_) => {
+                self.flush_inline();
+                self.containers.push(Container::Quote);
+            }
+            Tag::CodeBlock(kind) => self.open_code(kind),
+            Tag::List(start) => {
+                self.flush_inline();
+                self.lists.push(start);
+            }
+            Tag::Item => self.open_item(),
+            Tag::Table(alignments) => {
+                self.flush_inline();
+                self.table = Some(Table {
+                    alignments,
+                    head_rows: 0,
+                    rows: Vec::new(),
+                });
+            }
+            Tag::TableHead | Tag::TableRow => {
+                if let Some(table) = &mut self.table {
+                    table.rows.push(Vec::new());
+                }
+            }
+            Tag::Emphasis => self.styles.push(Style::new().with(Attributes::ITALIC)),
+            Tag::Strong => self.styles.push(Style::new().with(Attributes::BOLD)),
+            Tag::Strikethrough => self.styles.push(Style::new().with(Attributes::STRIKE)),
+            Tag::Superscript | Tag::Subscript => self.styles.push(Style::new()),
+            Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
+                self.links
+                    .push(Arc::from(sanitize(&dest_url, SanitizeOptions::default())));
+            }
+            Tag::Paragraph
+            | Tag::HtmlBlock
+            | Tag::TableCell
+            | Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::MetadataBlock(_) => {}
+        }
+    }
+
+    /// Closes the block or inline `tag`.
+    fn close(&mut self, tag: TagEnd) {
+        match tag {
+            TagEnd::Paragraph | TagEnd::HtmlBlock | TagEnd::DefinitionListTitle => {
+                self.end_block();
+            }
+            TagEnd::Heading(_) => {
+                self.styles.pop();
+                self.end_block();
+            }
+            TagEnd::BlockQuote(_) => {
+                self.flush_inline();
+                self.containers.pop();
+                self.owe_gap();
+            }
+            TagEnd::CodeBlock => self.close_code(),
+            TagEnd::List(_) => {
+                self.lists.pop();
+                if self.lists.is_empty() {
+                    self.owe_gap();
+                }
+            }
+            TagEnd::Item => self.close_item(),
+            TagEnd::Table => self.close_table(),
+            TagEnd::TableHead => {
+                if let Some(table) = &mut self.table {
+                    table.head_rows = table.rows.len();
+                }
+            }
+            TagEnd::TableCell => {
+                let cell = mem::take(&mut self.inline);
+                if let Some(row) = self.table.as_mut().and_then(|table| table.rows.last_mut()) {
+                    row.push(cell);
+                }
+            }
+            TagEnd::Emphasis
+            | TagEnd::Strong
+            | TagEnd::Strikethrough
+            | TagEnd::Superscript
+            | TagEnd::Subscript => {
+                self.styles.pop();
+            }
+            TagEnd::Link | TagEnd::Image => {
+                self.links.pop();
+            }
+            TagEnd::TableRow
+            | TagEnd::FootnoteDefinition
+            | TagEnd::DefinitionList
+            | TagEnd::DefinitionListDefinition
+            | TagEnd::MetadataBlock(_) => {}
+        }
+    }
+
+    /// Opens a list item, numbered when its list is ordered.
+    fn open_item(&mut self) {
+        self.flush_inline();
+        let marker = match self.lists.last_mut() {
+            Some(Some(number)) => {
+                let marker = format!("{number}{ORDERED_SUFFIX}");
+                *number += 1;
+                marker
+            }
+            Some(None) | None => BULLET.to_owned(),
+        };
+        let indent = width(&marker);
+        self.containers.push(Container::Item(Item {
+            indent,
+            marker: Some(marker),
+        }));
+    }
+
+    /// Closes a list item, showing its marker alone if nothing took it.
+    fn close_item(&mut self) {
+        self.flush_inline();
+        if matches!(self.containers.last(), Some(Container::Item(item)) if item.marker.is_some()) {
+            self.emit(Vec::new(), WrapMode::Word);
+        }
+        self.containers.pop();
+    }
+
+    /// Opens a code block, keeping the language its fence names.
+    fn open_code(&mut self, kind: CodeBlockKind<'_>) {
+        self.flush_inline();
+        self.code = Some(String::new());
+        self.code_language = match kind {
+            CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(sanitize_label),
+            CodeBlockKind::Indented => None,
+        };
+    }
+
+    /// Closes a code block: the language its fence names, if any, on a
+    /// line of its own, then one line per line of its text.
+    fn close_code(&mut self) {
+        if let Some(language) = &self.code_language {
+            let label = Span::styled(language.clone(), self.theme.style(LABEL_ROLE));
+            self.emit(vec![label], WrapMode::Character);
+        }
+        let code = self.code.take().unwrap_or_default();
+        let lines: Vec<&str> = code
+            .strip_suffix('\n')
+            .unwrap_or(&code)
+            .split('\n')
+            .collect();
+        for spans in self.code_spans(&lines) {
+            self.emit(spans, WrapMode::Character);
+        }
+        self.code_language = None;
+        self.owe_gap();
+    }
+
+    /// The spans of each of a code block's `lines`: highlighted when its
+    /// fence names a language the highlighter knows, else in the code style.
+    fn code_spans(&mut self, lines: &[&str]) -> Vec<Vec<Span>> {
+        #[cfg(feature = "syntax")]
+        if let Some(spans) = self.highlight_code(lines) {
+            return spans;
+        }
+        let style = self.theme.style(CODE_ROLE);
+        let options = SanitizeOptions::default();
+        lines
+            .iter()
+            .map(|line| {
+                vec![Span::styled(
+                    sanitize_from(line, 0, options).0.into_owned(),
+                    style,
+                )]
+            })
+            .collect()
+    }
+
+    /// The highlighted spans of each of a code block's `lines`, or `None`
+    /// without a highlighter or a language it knows.
+    #[cfg(feature = "syntax")]
+    fn highlight_code(&mut self, lines: &[&str]) -> Option<Vec<Vec<Span>>> {
+        let language = self.code_language.as_deref()?;
+        let base = self.theme.style(HIGHLIGHTED_CODE_ROLE);
+        self.highlighter?
+            .highlight(language, lines, base, self.theme)
+    }
+
+    /// Closes a table, its columns as wide as their widest cell.
+    fn close_table(&mut self) {
+        let Some(table) = self.table.take() else {
+            return;
+        };
+        let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let widths: Vec<usize> = (0..columns)
+            .map(|column| {
+                let cells = table.rows.iter().filter_map(|row| row.get(column));
+                cells.map(|cell| spans_width(cell)).max().unwrap_or(0)
+            })
+            .collect();
+        let rule = self.theme.style(RULE_ROLE);
+        for (index, row) in table.rows.iter().enumerate() {
+            let head = index < table.head_rows;
+            let spans = self.table_row(row, &widths, &table.alignments, head);
+            self.emit(spans, WrapMode::Word);
+            if head && index + 1 == table.head_rows {
+                let parts: Vec<String> =
+                    widths.iter().map(|w| RULE.to_string().repeat(*w)).collect();
+                self.emit(
+                    vec![Span::styled(parts.join(RULE_JOIN), rule)],
+                    WrapMode::Word,
+                );
+            }
+        }
+        self.owe_gap();
+    }
+
+    /// The spans of one table row: each cell padded to its column's width
+    /// as its alignment asks, `head` cells in the heading style.
+    fn table_row(
+        &self,
+        row: &[Vec<Span>],
+        widths: &[usize],
+        alignments: &[Alignment],
+        head: bool,
+    ) -> Vec<Span> {
+        let rule = self.theme.style(RULE_ROLE);
+        let heading = self.theme.style(HEADING_ROLE);
+        let mut spans = Vec::new();
+        for (column, column_width) in widths.iter().enumerate() {
+            if column > 0 {
+                spans.push(Span::styled(CELL_SEPARATOR, rule));
+            }
+            let cell = row.get(column).map_or(&[][..], Vec::as_slice);
+            let slack = column_width - spans_width(cell);
+            let alignment = alignments.get(column).copied().unwrap_or(Alignment::None);
+            let (before, after) = match alignment {
+                Alignment::None | Alignment::Left => (0, slack),
+                Alignment::Center => (slack / 2, slack - slack / 2),
+                Alignment::Right => (slack, 0),
+            };
+            if before > 0 {
+                spans.push(Span::raw(" ".repeat(before)));
+            }
+            for span in cell {
+                let mut span = span.clone();
+                if head {
+                    span.style = heading.patch(span.style);
+                }
+                span.content = span.content.replace('\n', " ").into();
+                spans.push(span);
+            }
+            if after > 0 {
+                spans.push(Span::raw(" ".repeat(after)));
+            }
+        }
+        spans
+    }
+
+    // --------------------------------------------------------------------
+    // Building lines
+    // --------------------------------------------------------------------
+
+    /// The style of the open inline tags, innermost on top.
+    fn style(&self) -> Style {
+        self.styles
+            .iter()
+            .fold(Style::new(), |style, inner| style.patch(*inner))
+    }
+
+    /// Adds parser text to the open code block, or to the inline run.
+    fn push_text(&mut self, text: &str) {
+        match &mut self.code {
+            Some(code) => code.push_str(text),
+            None => {
+                let style = self.style();
+                self.push_span(text, style);
+            }
+        }
+    }
+
+    /// Adds `text` in `style` to the inline run, linked when a link is
+    /// open. Control characters are sanitized; newlines are kept, to break
+    /// the line.
+    fn push_span(&mut self, text: &str, style: Style) {
+        let options = SanitizeOptions::default();
+        let parts: Vec<String> = text
+            .split('\n')
+            .map(|part| sanitize(part, options).into_owned())
+            .collect();
+        let mut span = Span::styled(parts.join("\n"), style);
+        span.link = self.links.last().cloned();
+        self.inline.push(span);
+    }
+
+    /// Adds a thematic break across the width left by the prefixes.
+    fn push_rule(&mut self) {
+        self.flush_inline();
+        let room = usize::from(self.content_width());
+        let rule = Span::styled(RULE.to_string().repeat(room), self.theme.style(RULE_ROLE));
+        self.emit(vec![rule], WrapMode::None);
+        self.owe_gap();
+    }
+
+    /// Ends a paragraph-like block: its inline run becomes lines, and a
+    /// blank line is owed before the next block.
+    fn end_block(&mut self) {
+        self.flush_inline();
+        self.owe_gap();
+    }
+
+    /// Owes a blank line before the next block, under the containers open
+    /// now.
+    fn owe_gap(&mut self) {
+        self.pending_gap = Some(self.containers.len());
+    }
+
+    /// Turns the inline run, if any, into lines, one per hard break; a
+    /// trailing newline, as raw HTML ends with, adds no blank line.
+    fn flush_inline(&mut self) {
+        if self.inline.is_empty() {
+            return;
+        }
+        let mut lines = Text::from_spans(mem::take(&mut self.inline)).lines;
+        while lines.len() > 1 && lines.last().is_some_and(|line| line.spans.is_empty()) {
+            lines.pop();
+        }
+        for line in lines {
+            self.emit(line.spans, WrapMode::Word);
+        }
+    }
+
+    /// Adds one source line of `spans` under the open containers: as is
+    /// when there are none, otherwise wrapped by `mode` to the width they
+    /// leave, each row behind their prefixes. The whitespace a row broke
+    /// at is dropped, so no row is wider than the width.
+    fn emit(&mut self, spans: Vec<Span>, mode: WrapMode) {
+        self.emit_gap();
+        if self.containers.is_empty() {
+            self.push_line(spans);
+            return;
+        }
+        let text = Text::from(Line::new(spans));
+        let layout = wrap(&text, self.content_width(), mode);
+        let source = &text.lines[0].spans;
+        let last = layout.row_count().saturating_sub(1);
+        for (index, row) in layout.rows().iter().enumerate() {
+            let mut slice = slice_spans(source, row.range.clone());
+            if index < last {
+                trim_end(&mut slice);
+            }
+            let mut line = self.take_prefix();
+            line.extend(slice);
+            self.push_line(line);
+        }
+    }
+
+    /// Adds the blank line owed, if any, under the containers that were
+    /// open when it was owed. The first block owes none.
+    fn emit_gap(&mut self) {
+        let Some(depth) = self.pending_gap.take() else {
+            return;
+        };
+        if self.lines.is_empty() {
+            return;
+        }
+        let mut prefix = self.prefix(depth);
+        trim_end(&mut prefix);
+        self.push_line(prefix);
+    }
+
+    /// The prefixes of every open container for the next row, taking each
+    /// item's marker the first time.
+    fn take_prefix(&mut self) -> Vec<Span> {
+        let bar = self.theme.style(RULE_ROLE);
+        let marker_style = self.theme.style(MARKER_ROLE);
+        let mut spans = Vec::new();
+        for container in &mut self.containers {
+            match container {
+                Container::Item(item) => match item.marker.take() {
+                    Some(marker) => spans.push(Span::styled(marker, marker_style)),
+                    None => spans.push(Span::raw(" ".repeat(item.indent))),
+                },
+                Container::Quote => spans.push(Span::styled(QUOTE_BAR, bar)),
+            }
+        }
+        spans
+    }
+
+    /// The prefixes of the outermost `depth` containers for a row that
+    /// takes no marker.
+    fn prefix(&self, depth: usize) -> Vec<Span> {
+        let bar = self.theme.style(RULE_ROLE);
+        let containers = &self.containers[..depth.min(self.containers.len())];
+        containers
+            .iter()
+            .map(|container| match container {
+                Container::Item(item) => Span::raw(" ".repeat(item.indent)),
+                Container::Quote => Span::styled(QUOTE_BAR, bar),
+            })
+            .collect()
+    }
+
+    /// The columns the open containers' prefixes leave for text, at least
+    /// one.
+    fn content_width(&self) -> u16 {
+        let taken = spans_width(&self.prefix(self.containers.len()));
+        let room = usize::from(self.width).saturating_sub(taken);
+        u16::try_from(room).unwrap_or(u16::MAX).max(MIN_WRAP_WIDTH)
+    }
+
+    /// Adds a line of `spans` over the body text style.
+    fn push_line(&mut self, spans: Vec<Span>) {
+        let text = self.theme.style(Role::Text);
+        self.lines.push(Line::new(spans).with_style(text));
+    }
+
+    /// The lines built, after closing what the input left open.
+    fn finish(mut self) -> Text {
+        self.flush_inline();
+        if self.code.is_some() {
+            self.close_code();
+        }
+        if self.lines.is_empty() {
+            return Text::raw("");
+        }
+        Text::new(self.lines)
+    }
+}
+
+// ========================================================================
+// Functions
+// ========================================================================
+
+/// `source` read as CommonMark, with GitHub tables, strikethrough, and task
+/// lists, and rendered at `width` in `theme`'s styles: headings in
+/// [`Role::Title`] after one `#` per level, code in [`Role::Info`], list
+/// markers in [`Role::Accent`], quote bars and rules in [`Role::Border`],
+/// and links as linked spans.
+///
+/// Paragraphs and headings outside any list or quote stay one line each, so
+/// the transcript wraps them and a copied selection joins them back. Inside
+/// a list item or a block quote, text is wrapped to `width`, so a wrapped
+/// row keeps its item's indent or its quote's bar. Code keeps its lines as
+/// written, and unfinished input, such as a fence a stream has not closed
+/// yet, renders as far as it goes. Call it from
+/// [`TranscriptSource::build`](crate::widgets::TranscriptSource::build) with
+/// the width it is given, so a resize renders the block again.
+pub fn render_markdown(source: &str, width: u16, theme: &Theme) -> Text {
+    render(Renderer::new(width, theme), source)
+}
+
+/// `source` rendered as [`render_markdown`] does, with each code block
+/// whose fence names a language highlighted by `highlighter`: `rust`,
+/// `Python`, or an extension such as `rs`. A theme restyles a highlight
+/// name with the custom role `syntax.<name>`, as `syntax.keyword`.
+#[cfg(feature = "syntax")]
+pub fn render_markdown_highlighted(
+    source: &str,
+    width: u16,
+    theme: &Theme,
+    highlighter: &SyntaxHighlighter,
+) -> Text {
+    let mut renderer = Renderer::new(width, theme);
+    renderer.highlighter = Some(highlighter);
+    render(renderer, source)
+}
+
+/// `source` read as Markdown and rendered by `renderer`.
+fn render(mut renderer: Renderer<'_>, source: &str) -> Text {
+    for event in Parser::new_ext(source, EXTENSIONS) {
+        renderer.apply(event);
+    }
+    renderer.finish()
+}
+
+/// A fence's language as a label: its control characters dropped.
+fn sanitize_label(language: &str) -> String {
+    sanitize(language, SanitizeOptions::default()).into_owned()
+}
+
+/// The number of `#` marks a heading of `level` shows.
+fn heading_depth(level: HeadingLevel) -> usize {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
+
+/// The columns `spans` take side by side.
+fn spans_width(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+/// The parts of `spans` inside the byte `range` of their text joined,
+/// each keeping its style and link.
+fn slice_spans(spans: &[Span], range: Range<usize>) -> Vec<Span> {
+    let mut slices = Vec::new();
+    let mut start = 0;
+    for span in spans {
+        let end = start + span.content.len();
+        let from = range.start.max(start);
+        let to = range.end.min(end);
+        if from < to {
+            let mut slice = span.clone();
+            slice.content = span.content[from - start..to - start].to_owned().into();
+            slices.push(slice);
+        }
+        start = end;
+    }
+    slices
+}
+
+/// Drops the whitespace at the end of `spans`, and spans left empty.
+fn trim_end(spans: &mut Vec<Span>) {
+    while let Some(last) = spans.last_mut() {
+        let trimmed = last.content.trim_end().len();
+        if trimmed > 0 {
+            last.content = last.content[..trimmed].to_owned().into();
+            return;
+        }
+        spans.pop();
+    }
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The plain rows of `source` rendered at `width` in the dark theme.
+    fn rows(source: &str, width: u16) -> Vec<String> {
+        let text = render_markdown(source, width, &Theme::dark());
+        text.lines.iter().map(Line::plain).collect()
+    }
+
+    /// The span of `source`'s first line whose text is `content`.
+    fn span_of(source: &str, content: &str) -> Span {
+        let text = render_markdown(source, 80, &Theme::dark());
+        let spans = text.lines.into_iter().flat_map(|line| line.spans);
+        spans
+            .into_iter()
+            .find(|span| span.content == content)
+            .unwrap_or_else(|| panic!("no span {content:?}"))
+    }
+
+    #[test]
+    fn test_inline_styles_nest_and_soft_breaks_join_with_a_space() {
+        assert_eq!(rows("a *b **c** d*\nnext", 80), ["a b c d next"]);
+        let both = Style::new().with(Attributes::ITALIC).with(Attributes::BOLD);
+        assert_eq!(span_of("a *b **c** d*", "c").style, both);
+        assert_eq!(
+            span_of("~~gone~~", "gone").style,
+            Style::new().with(Attributes::STRIKE)
+        );
+        let code = Theme::dark().style(CODE_ROLE);
+        assert_eq!(
+            span_of("**`x`**", "x").style,
+            Style::new().with(Attributes::BOLD).patch(code)
+        );
+    }
+
+    #[test]
+    fn test_blocks_are_separated_by_one_blank_line() {
+        let source = "# Title\nbody\n\n---\n\n## Sub";
+        assert_eq!(
+            rows(source, 6),
+            ["# Title", "", "body", "", "──────", "", "## Sub"]
+        );
+        let title = Theme::dark().style(HEADING_ROLE);
+        assert_eq!(span_of("# Title", "Title").style, title);
+    }
+
+    #[test]
+    fn test_hard_break_starts_a_new_line() {
+        assert_eq!(rows("one  \ntwo\\\nthree", 80), ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn test_top_level_paragraph_is_left_for_the_transcript_to_wrap() {
+        assert_eq!(
+            rows("a paragraph longer than the width", 10),
+            ["a paragraph longer than the width"]
+        );
+    }
+
+    #[test]
+    fn test_list_items_wrap_under_their_marker_and_nest() {
+        let source = "- alpha beta gamma\n  - inner\n- last";
+        assert_eq!(
+            rows(source, 10),
+            ["• alpha", "  beta", "  gamma", "  • inner", "• last"]
+        );
+    }
+
+    #[test]
+    fn test_ordered_list_counts_from_its_start() {
+        assert_eq!(rows("3. a\n4. b\n5. c", 80), ["3. a", "4. b", "5. c"]);
+    }
+
+    #[test]
+    fn test_loose_list_items_are_separated_by_blank_lines() {
+        assert_eq!(
+            rows("- a\n\n- b\n\nafter", 80),
+            ["• a", "", "• b", "", "after"]
+        );
+    }
+
+    #[test]
+    fn test_task_markers_show_their_state() {
+        assert_eq!(
+            rows("- [x] done\n- [ ] open", 80),
+            ["• [x] done", "• [ ] open"]
+        );
+    }
+
+    #[test]
+    fn test_block_quote_bars_every_wrapped_row_and_blank_line() {
+        let source = "> one two three\n>\n> four";
+        assert_eq!(rows(source, 9), ["│ one two", "│ three", "│", "│ four"]);
+    }
+
+    #[test]
+    fn test_blank_line_before_a_quote_has_no_bar() {
+        assert_eq!(rows("before\n\n> quoted", 80), ["before", "", "│ quoted"]);
+    }
+
+    #[test]
+    fn test_code_block_keeps_its_lines_and_markup_and_expands_tabs() {
+        let source = "```rust\nlet *x* = 1;\n\tindented\n```\nafter";
+        assert_eq!(
+            rows(source, 80),
+            ["rust", "let *x* = 1;", "    indented", "", "after"]
+        );
+        let code = Theme::dark().style(CODE_ROLE);
+        assert_eq!(span_of(source, "let *x* = 1;").style, code);
+    }
+
+    #[test]
+    fn test_fence_language_is_a_dim_label_only_when_named() {
+        let label = span_of(
+            "```python extra words
+x = 1
+```",
+            "python",
+        );
+        assert_eq!(label.style, Theme::dark().style(LABEL_ROLE));
+        assert_eq!(
+            rows(
+                "```
+x = 1
+```",
+                80
+            ),
+            ["x = 1"]
+        );
+        assert_eq!(
+            rows(
+                "    indented
+",
+                80
+            ),
+            ["indented"]
+        );
+        assert_eq!(
+            rows(
+                "- item
+
+  ```sh
+  ls
+  ```",
+                80
+            ),
+            ["• item", "", "  sh", "  ls"]
+        );
+    }
+
+    #[test]
+    fn test_unclosed_fence_renders_what_has_streamed() {
+        assert_eq!(
+            rows("text\n\n```\nfn main() {", 80),
+            ["text", "", "fn main() {"]
+        );
+    }
+
+    #[test]
+    fn test_table_pads_columns_to_their_widest_cell_by_alignment() {
+        let source = "| a | bb | c |\n|---|:--:|--:|\n| xyz | 1 | 22 |";
+        assert_eq!(
+            rows(source, 80),
+            ["a   │ bb │  c", "────┼────┼───", "xyz │ 1  │ 22"]
+        );
+    }
+
+    #[test]
+    fn test_link_text_carries_its_url() {
+        let span = span_of("see [docs](https://a.example)", "docs");
+        assert_eq!(span.link.as_deref(), Some("https://a.example"));
+        assert_eq!(span_of("see [docs](https://a.example)", "see ").link, None);
+    }
+
+    #[test]
+    fn test_empty_source_is_one_empty_line() {
+        assert_eq!(rows("", 80), [""]);
+    }
+
+    proptest! {
+        #[test]
+        fn test_any_input_renders_without_panicking(source in "[-> *`#|:~\\[\\]()a-z0-9 \n]{0,120}", width in 0u16..40) {
+            render_markdown(&source, width, &Theme::dark());
+        }
+
+        #[test]
+        fn test_list_and_quote_rows_fit_the_width(
+            words in prop::collection::vec("[a-z]{1,12}", 1..30),
+            quote in any::<bool>(),
+            width in 4u16..40,
+        ) {
+            let marker = if quote { "> " } else { "- " };
+            let source = format!("{marker}{}", words.join(" "));
+            let text = render_markdown(&source, width, &Theme::dark());
+            for line in &text.lines {
+                prop_assert!(line.width() <= usize::from(width), "{:?} at {}", line.plain(), width);
+            }
+        }
+    }
+}

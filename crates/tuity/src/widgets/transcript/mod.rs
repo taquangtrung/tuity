@@ -1,0 +1,1523 @@
+//! [`Transcript`]: a virtualized list of text blocks, the widget a chat or
+//! log is built on. Its cost per frame follows the visible rows and the
+//! blocks that changed, not the transcript's length:
+//!
+//! - each block's wrapped layout is cached by id, version, and width, so an
+//!   idle frame builds nothing and a streaming block rebuilds only itself;
+//!   a new theme drops the whole cache, since blocks are built with it;
+//! - only blocks in the viewport are built; the rest keep an estimated
+//!   height until they scroll into view and are corrected then;
+//! - heights live in a Fenwick tree, so finding the block at a row is
+//!   O(log n);
+//! - one layout serves drawing, hit-testing, and selection.
+//!
+//! A click on a linked span is reported as any click is; the app asks
+//! [`Transcript::link_at`] for its URL and opens it if it wants to.
+
+#[cfg(feature = "markdown")]
+mod markdown_log;
+mod rows;
+mod selection;
+mod source;
+
+use std::collections::HashMap;
+use std::mem;
+use std::sync::{Arc, LazyLock};
+
+use crate::geometry::{Point, Rect, Size};
+use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
+use crate::model::ScrollState;
+use crate::style::{Role, Theme};
+use crate::text::width::width;
+use crate::text::{BlockId, LayoutCache, LineOffset, RowCol, Text};
+
+#[cfg(feature = "markdown")]
+pub use self::markdown_log::MarkdownLog;
+use self::rows::RowIndex;
+pub use self::selection::{Granularity, Selection, TextPosition};
+use self::source::Tail;
+pub use self::source::TranscriptSource;
+use super::actions::ScrollAction;
+use super::bindings::Bindings;
+use crate::backend::{Input, PointerButton};
+use crate::ui::{Effect, EventCx, Frame, Lent, Response, Widget, WidgetId};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// The rows a block never built is assumed to take before any block was.
+const FIRST_ESTIMATE: usize = 1;
+
+/// The rows one wheel notch scrolls.
+const WHEEL_ROWS: isize = 3;
+
+/// The passes the layout makes at most to settle corrected heights.
+const MAX_LAYOUT_PASSES: usize = 3;
+
+/// The known blocks each sync checks for replacement in turn, besides the
+/// last and the ends of the selection: a block replaced off screen is found,
+/// and its cached layout dropped, within the transcript's length over this
+/// many frames, at a constant cost per frame.
+const SWEEP_BLOCKS: usize = 8;
+
+/// The keymap a transcript without one of its own uses.
+static DEFAULT_KEYMAP: LazyLock<Keymap<ScrollAction>> = LazyLock::new(Transcript::default_keymap);
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// A virtualized list of blocks from a [`TranscriptSource`].
+#[derive(Debug)]
+pub struct Transcript {
+    /// Where it was last drawn.
+    area: Rect,
+    /// The wrapped blocks.
+    cache: LayoutCache,
+    /// The leading blocks committed to scrollback, no longer shown.
+    committed: usize,
+    /// Whether it has the keyboard.
+    focused: bool,
+    /// Its widget id.
+    id: WidgetId,
+    /// Each block's id as last seen, by index.
+    ids: Vec<BlockId>,
+    /// The app's keymap, or [`Transcript::default_keymap`], and the
+    /// sequence begun on it.
+    keys: Bindings<ScrollAction>,
+    /// The width each block's height was measured at, by index.
+    measured: Vec<Option<u16>>,
+    /// The sum and count of measured heights, for estimates.
+    measured_stats: (usize, usize),
+    /// The ends of the press a selection started from.
+    press: Option<(TextPosition, TextPosition)>,
+    /// Each block's rows, gap included.
+    rows: RowIndex,
+    /// The scroll position.
+    scroll: ScrollState,
+    /// Whether the left button is held after a press inside it.
+    selecting: bool,
+    /// The selection.
+    selection: Option<Selection>,
+    /// The known block the next sync's sweep for replacements starts at.
+    sweep: usize,
+    /// The theme it was last drawn with.
+    theme: Theme,
+    /// The rows drawn last frame, top first.
+    visible: Vec<VisibleRow>,
+    /// The width blocks are wrapped to.
+    width: u16,
+}
+
+/// Where a cell of the transcript falls in its text.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct BlockHit {
+    /// The block's id.
+    pub block: BlockId,
+    /// The block's index.
+    pub index: usize,
+    /// The line and byte offset within the block.
+    pub offset: LineOffset,
+}
+
+/// One drawn row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct VisibleRow {
+    /// The block's index.
+    index: usize,
+    /// The block's visual row, or `None` for a gap row after it.
+    row: Option<usize>,
+}
+
+/// What a transcript did with an input.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum TranscriptResponse {
+    /// A single click on a block; [`Transcript::link_at`] gives the URL
+    /// when it landed on a link.
+    Clicked(BlockHit),
+    /// The selection was copied to the clipboard.
+    Copied,
+    /// The input was not for it.
+    Ignored,
+    /// It scrolled.
+    Scrolled,
+    /// The selection changed.
+    SelectionChanged,
+}
+
+// ========================================================================
+// Lent Implementations
+// ========================================================================
+
+impl<S: TranscriptSource> Widget for Lent<'_, Transcript, &S> {
+    type Output = ();
+    type Response = TranscriptResponse;
+
+    fn id(&self) -> WidgetId {
+        self.widget.id
+    }
+
+    fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) -> TranscriptResponse {
+        let tail = self.widget.tail(self.model);
+        let response = self.widget.handle_input(&tail, input, cx);
+        if !response.is_ignored() {
+            cx.request_redraw();
+        }
+        response
+    }
+
+    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+        self.widget.draw_source(self.model, frame, area, theme);
+    }
+
+    fn measure(&self, _width: u16, _theme: &Theme) -> usize {
+        self.widget.content_rows()
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.widget.focused = focused;
+        self.widget.keys.set_focused(focused);
+    }
+
+    fn is_focused(&self) -> bool {
+        self.widget.focused
+    }
+}
+
+// ========================================================================
+// Transcript Implementations
+// ========================================================================
+
+impl Transcript {
+    // --------------------------------------------------------------------
+    // Public
+    // --------------------------------------------------------------------
+
+    /// An empty transcript, stuck to the bottom.
+    pub fn new(id: WidgetId) -> Self {
+        Self {
+            area: Rect::default(),
+            cache: LayoutCache::new(),
+            committed: 0,
+            focused: false,
+            id,
+            ids: Vec::new(),
+            keys: Bindings::new(),
+            measured: Vec::new(),
+            measured_stats: (0, 0),
+            press: None,
+            rows: RowIndex::default(),
+            scroll: ScrollState::new(),
+            selecting: false,
+            selection: None,
+            sweep: 0,
+            theme: Theme::dark(),
+            visible: Vec::new(),
+            width: 0,
+        }
+    }
+
+    /// The keys a focused transcript binds unless given a keymap: Up,
+    /// Down, PageUp, PageDown, Home, End, and Escape to drop the selection.
+    /// A copy, for the app to change and hand to [`Transcript::keymap`].
+    pub fn default_keymap() -> Keymap<ScrollAction> {
+        let plain = |code| Key::new(code, Mods::NONE);
+        Keymap::from_iter([
+            (plain(KeyCode::Up), ScrollAction::LineUp),
+            (plain(KeyCode::Down), ScrollAction::LineDown),
+            (plain(KeyCode::PageUp), ScrollAction::PageUp),
+            (plain(KeyCode::PageDown), ScrollAction::PageDown),
+            (plain(KeyCode::Home), ScrollAction::Top),
+            (plain(KeyCode::End), ScrollAction::Bottom),
+            (plain(KeyCode::Escape), ScrollAction::ClearSelection),
+        ])
+    }
+
+    /// This transcript running the actions `keymap` binds instead of those
+    /// of [`Transcript::default_keymap`].
+    #[must_use]
+    pub fn keymap(mut self, keymap: Arc<Keymap<ScrollAction>>) -> Self {
+        self.set_keymap(Some(keymap));
+        self
+    }
+
+    /// Runs the actions `keymap` binds from now on, or those of
+    /// [`Transcript::default_keymap`] when `None`. A keymap other than the
+    /// one the transcript runs forgets any sequence begun on it.
+    pub fn set_keymap(&mut self, keymap: Option<Arc<Keymap<ScrollAction>>>) {
+        self.keys.set(keymap);
+    }
+
+    /// The transcript lent `source`, for one call.
+    pub fn lend<'a, S: TranscriptSource>(&'a mut self, source: &'a S) -> Lent<'a, Self, &'a S> {
+        Lent::new(self, source)
+    }
+
+    /// The scroll position.
+    pub fn scroll(&mut self) -> &mut ScrollState {
+        &mut self.scroll
+    }
+
+    /// The rows of the blocks it shows, gaps included, as of the last
+    /// draw: on a screen with scrollback, exactly the rows still live.
+    pub fn content_rows(&self) -> usize {
+        self.rows.total()
+    }
+
+    /// The block and text position drawn at `point` last frame.
+    pub fn hit_test(&self, point: Point) -> Option<BlockHit> {
+        let position = self.position_at(point)?;
+        Some(BlockHit {
+            block: *self.ids.get(position.index)?,
+            index: self.committed + position.index,
+            offset: position.offset,
+        })
+    }
+
+    /// The URL of the linked span at `hit`, as a click reports it
+    /// ([`TranscriptResponse::Clicked`]), or `None` where the text is not
+    /// a link. The transcript never opens it.
+    pub fn link_at(&self, hit: BlockHit) -> Option<Arc<str>> {
+        let block = self.cache.get(hit.block)?;
+        let line = block.text.lines.get(hit.offset.line)?;
+        let mut end = 0;
+        for span in &line.spans {
+            end += span.content.len();
+            if hit.offset.offset < end {
+                return span.link.clone();
+            }
+        }
+        None
+    }
+
+    /// The selection.
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection
+            .as_ref()
+            .filter(|selection| !selection.is_empty())
+    }
+
+    /// The selected text, with rows that only wrapping split joined back
+    /// and blocks separated by a newline.
+    pub fn selected_text<S: TranscriptSource>(&self, source: &S) -> Option<String> {
+        self.selected_text_in(&self.tail(source))
+    }
+
+    /// The selected text of `source`, already cut to the uncommitted tail.
+    fn selected_text_in(&self, source: &impl TranscriptSource) -> Option<String> {
+        let selection = self.selection()?;
+        let (start, end) = selection.ordered();
+        let mut pieces = Vec::new();
+        for index in start.index..=end.index.min(source.len().saturating_sub(1)) {
+            let text = self.block_text(source, index);
+            for (line_index, line) in text.lines.iter().enumerate() {
+                let plain = line.plain();
+                if let Some(range) = selection.covered(index, line_index, &plain) {
+                    pieces.push(plain[range].to_owned());
+                } else if is_between(start, end, index, line_index) {
+                    pieces.push(String::new());
+                }
+            }
+        }
+        Some(pieces.join("\n"))
+    }
+
+    /// Drops the selection.
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+        self.press = None;
+        self.selecting = false;
+    }
+
+    /// Scrolls to exactly `rows` rows above the bottom of a `viewport`,
+    /// building the blocks those rows and the viewport cover so no estimate
+    /// skews the distance.
+    pub fn scroll_from_bottom(
+        &mut self,
+        source: &impl TranscriptSource,
+        rows: usize,
+        viewport: Size,
+        theme: &Theme,
+    ) {
+        self.set_theme(theme);
+        let source = &self.tail(source);
+        self.fit(source, viewport);
+        let wanted = rows.saturating_add(usize::from(viewport.height));
+        let mut filled = 0;
+        let mut index = source.len();
+        while index > 0 && filled < wanted {
+            index -= 1;
+            filled += self.measure_block(source, index, theme);
+        }
+        self.scroll.set_extent(self.rows.total(), viewport.height);
+        self.scroll.to_bottom();
+        self.scroll
+            .scroll_by(-isize::try_from(rows).unwrap_or(isize::MAX));
+    }
+
+    // --------------------------------------------------------------------
+    // Layout
+    // --------------------------------------------------------------------
+
+    /// Brings the known blocks in line with `source`: new blocks get an
+    /// estimated height, and a removed or replaced block drops its cache.
+    /// Only the last known block, the ends of the selection and press, and
+    /// [`SWEEP_BLOCKS`] more in turn are checked for replacement here, so an
+    /// idle frame stays O(1) in the transcript's length; any other block is
+    /// checked when it is built or its turn in the sweep comes.
+    fn sync(&mut self, source: &impl TranscriptSource) {
+        let len = source.len();
+        let known = len.min(self.ids.len());
+        let start = self.sweep;
+        let swept = (0..SWEEP_BLOCKS.min(known)).map(|step| (start + step) % known);
+        self.sweep = (start + SWEEP_BLOCKS).checked_rem(known).unwrap_or(0);
+        let selected = self
+            .selection
+            .iter()
+            .flat_map(|selection| [selection.anchor, selection.head]);
+        let pressed = self.press.iter().flat_map(|(start, end)| [*start, *end]);
+        let replaced = len < self.ids.len()
+            || selected
+                .chain(pressed)
+                .map(|position| position.index)
+                .chain(known.checked_sub(1))
+                .chain(swept)
+                .any(|index| self.is_replaced(source, index));
+        if replaced {
+            self.resync(source);
+            return;
+        }
+        for index in self.ids.len()..len {
+            self.ids.push(source.id(index));
+            self.measured.push(None);
+            self.rows
+                .push(self.estimate() + usize::from(source.gap(index)));
+        }
+    }
+
+    /// Whether block `index` of `source` is no longer the block known
+    /// there; an index past either end is not.
+    fn is_replaced(&self, source: &impl TranscriptSource, index: usize) -> bool {
+        index < source.len()
+            && self
+                .ids
+                .get(index)
+                .is_some_and(|id| *id != source.id(index))
+    }
+
+    /// Rebuilds the known blocks from `source`, keeping the heights of
+    /// blocks that remain, and drops the cache of blocks that went. The
+    /// selection and a press in progress follow their blocks to their new
+    /// indices, and go only when a block they hold went.
+    fn resync(&mut self, source: &impl TranscriptSource) {
+        let known: HashMap<BlockId, (usize, Option<u16>)> = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, (self.rows.get(index), self.measured[index])))
+            .collect();
+        let estimate = self.estimate();
+        let old_ids = mem::take(&mut self.ids);
+        self.ids = (0..source.len()).map(|index| source.id(index)).collect();
+        let (heights, measured): (Vec<usize>, Vec<Option<u16>>) = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                known
+                    .get(id)
+                    .copied()
+                    .unwrap_or((estimate + usize::from(source.gap(index)), None))
+            })
+            .unzip();
+        self.rows = RowIndex::from_values(heights);
+        self.measured = measured;
+        let live: HashMap<BlockId, usize> = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, index))
+            .collect();
+        self.cache.retain(|id| live.contains_key(&id));
+        let moved = |position: TextPosition| {
+            let id = old_ids.get(position.index)?;
+            let index = *live.get(id)?;
+            Some(TextPosition { index, ..position })
+        };
+        self.selection = self.selection.and_then(|selection| {
+            Some(Selection {
+                anchor: moved(selection.anchor)?,
+                head: moved(selection.head)?,
+                ..selection
+            })
+        });
+        self.press = self
+            .press
+            .and_then(|(start, end)| Some((moved(start)?, moved(end)?)));
+    }
+
+    /// Brings the known blocks in line with `source` at `viewport`'s width;
+    /// a new width re-estimates every height and keeps the top block in view.
+    fn fit(&mut self, source: &impl TranscriptSource, viewport: Size) {
+        if viewport.width != self.width {
+            let anchor = self.rows.find(self.scroll.offset());
+            self.rewidth(viewport.width);
+            self.sync(source);
+            if let Some((index, _)) = anchor.filter(|_| !self.scroll.is_stuck_to_bottom()) {
+                let offset = self.rows.prefix(index);
+                self.scroll
+                    .relayout(self.rows.total(), viewport.height, |_| offset);
+            }
+        }
+        self.sync(source);
+    }
+
+    /// Builds blocks with `theme` from now on; a theme other than the last
+    /// one drops every cached block, since each was built with the old one.
+    fn set_theme(&mut self, theme: &Theme) {
+        if self.theme != *theme {
+            self.cache.retain(|_| false);
+            self.theme.clone_from(theme);
+        }
+    }
+
+    /// Re-estimates every height for a new `width`, scaled from the old.
+    fn rewidth(&mut self, width: u16) {
+        let old = self.width.max(1);
+        let heights: Vec<usize> = (0..self.rows.len())
+            .map(|index| {
+                (self.rows.get(index) * usize::from(old))
+                    .div_ceil(usize::from(width.max(1)))
+                    .max(1)
+            })
+            .collect();
+        self.rows = RowIndex::from_values(heights);
+        self.measured
+            .iter_mut()
+            .for_each(|measured| *measured = None);
+        self.width = width;
+    }
+
+    /// The rows a block never built is assumed to take.
+    fn estimate(&self) -> usize {
+        let (sum, count) = self.measured_stats;
+        match count {
+            0 => FIRST_ESTIMATE,
+            count => (sum / count).max(1),
+        }
+    }
+
+    /// Builds block `index` at the current width if its version or the
+    /// width changed, corrects its height, and returns its rows. A block
+    /// found replaced in place resyncs the known blocks first, so hit tests
+    /// and selections never resolve against the block it replaced.
+    fn measure_block(
+        &mut self,
+        source: &impl TranscriptSource,
+        index: usize,
+        theme: &Theme,
+    ) -> usize {
+        if self.is_replaced(source, index) {
+            self.resync(source);
+        }
+        let width = self.width;
+        let block =
+            self.cache
+                .get_or_build(source.id(index), source.version(index), width, |width| {
+                    source.build(index, width, theme)
+                });
+        let rows = block.layout.row_count() + usize::from(source.gap(index));
+        if self.measured[index] != Some(width) {
+            self.measured[index] = Some(width);
+            self.measured_stats.0 += rows;
+            self.measured_stats.1 += 1;
+        }
+        self.rows.set(index, rows);
+        rows
+    }
+
+    /// Lays the viewport out: builds the blocks that will show and sets the
+    /// scroll offset, keeping the top block in view when not at the bottom.
+    fn layout(&mut self, source: &impl TranscriptSource, viewport: u16, theme: &Theme) {
+        let anchor = match self.scroll.is_stuck_to_bottom() {
+            true => None,
+            false => self.rows.find(self.scroll.offset()),
+        };
+        let len = source.len();
+        for _ in 0..MAX_LAYOUT_PASSES {
+            let before = self.rows.total();
+            match anchor {
+                None => {
+                    let mut filled = 0;
+                    let mut index = len;
+                    while index > 0 && filled < usize::from(viewport) {
+                        index -= 1;
+                        filled += self.measure_block(source, index, theme);
+                    }
+                    self.scroll.set_extent(self.rows.total(), viewport);
+                }
+                Some((index, row)) => {
+                    let rows = self.measure_block(source, index, theme);
+                    let offset = self.rows.prefix(index) + row.min(rows.saturating_sub(1));
+                    self.scroll.set_extent(self.rows.total(), viewport);
+                    self.scroll.scroll_to(offset);
+                }
+            }
+            if self.rows.total() == before {
+                break;
+            }
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // Drawing
+    // --------------------------------------------------------------------
+
+    /// Draws the visible rows of `source` into `area`. On a screen with
+    /// scrollback it first commits the leading final blocks there, then
+    /// measures every block still shown, so [`Widget::measure`] is exact.
+    fn draw_source(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        theme: &Theme,
+    ) {
+        self.set_theme(theme);
+        self.area = area;
+        frame.focus().register(self.id, area);
+        if frame.has_scrollback() {
+            self.commit_finished(source, frame, area.width, theme);
+        }
+        let source = &self.tail(source);
+        self.fit(source, area.size());
+        if frame.has_scrollback() {
+            for index in 0..source.len() {
+                self.measure_block(source, index, theme);
+            }
+        }
+        self.layout(source, area.height, theme);
+        self.visible.clear();
+        let Some((mut index, mut row)) = self.rows.find(self.scroll.offset()) else {
+            return;
+        };
+        let mut y = area.y;
+        while y < area.bottom() && index < source.len() {
+            let rows = self.measure_block(source, index, theme);
+            while row < rows && y < area.bottom() {
+                self.draw_row(
+                    source,
+                    frame,
+                    Rect::new(area.x, y, area.width, 1),
+                    index,
+                    row,
+                );
+                y += 1;
+                row += 1;
+            }
+            index += 1;
+            row = 0;
+        }
+        self.scroll.set_extent(self.rows.total(), area.height);
+    }
+
+    /// Commits the leading final blocks of `source` not yet committed to
+    /// `frame`'s scrollback, wrapped to `width`.
+    fn commit_finished(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        width: u16,
+        theme: &Theme,
+    ) {
+        while self.committed < source.len() && source.is_final(self.committed) {
+            let index = self.committed;
+            let block =
+                self.cache
+                    .get_or_build(source.id(index), source.version(index), width, |width| {
+                        source.build(index, width, theme)
+                    });
+            frame.commit(block, source.gap(index));
+            self.committed += 1;
+        }
+    }
+
+    /// The blocks of `source` not committed to scrollback.
+    fn tail<'a, S: TranscriptSource>(&self, source: &'a S) -> Tail<'a, S> {
+        Tail {
+            source,
+            start: self.committed,
+        }
+    }
+
+    /// Draws visual row `row` of block `index` into the one-row `area`.
+    fn draw_row(
+        &mut self,
+        source: &impl TranscriptSource,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        index: usize,
+        row: usize,
+    ) {
+        let Some(block) = self.cache.get(source.id(index)) else {
+            return;
+        };
+        let layout_rows = block.layout.row_count();
+        let visual = (row < layout_rows).then_some(row);
+        self.visible.push(VisibleRow { index, row: visual });
+        let Some(row) = visual else {
+            return;
+        };
+        frame.draw_layout_row(area, block, row);
+        let Some(selection) = self.selection.filter(|selection| !selection.is_empty()) else {
+            return;
+        };
+        let layout_row = &block.layout.rows()[row];
+        let plain = block.text.lines[layout_row.line].plain();
+        let Some(covered) = selection.covered(index, layout_row.line, &plain) else {
+            return;
+        };
+        let from = covered.start.max(layout_row.range.start);
+        let to = covered.end.min(layout_row.range.end);
+        if from >= to {
+            return;
+        }
+        let start_col = width(&plain[layout_row.range.start..from]);
+        let end_col = width(&plain[layout_row.range.start..to]);
+        let cols = u16::try_from(end_col - start_col).unwrap_or(u16::MAX);
+        let x = area
+            .x
+            .saturating_add(u16::try_from(start_col).unwrap_or(u16::MAX));
+        frame.patch_style(
+            Rect::new(x, area.y, cols, 1),
+            self.theme.style(Role::Selection),
+        );
+    }
+
+    // --------------------------------------------------------------------
+    // Input
+    // --------------------------------------------------------------------
+
+    /// Reacts to `input` over `source`.
+    fn handle_input(
+        &mut self,
+        source: &impl TranscriptSource,
+        input: &Input,
+        cx: &mut EventCx<'_>,
+    ) -> TranscriptResponse {
+        match input {
+            Input::Wheel(wheel) if wheel.rows != 0 && self.area.contains(wheel.position) => {
+                self.scroll.scroll_by(isize::from(wheel.rows) * WHEEL_ROWS);
+                TranscriptResponse::Scrolled
+            }
+            Input::Key(key) if self.focused => self.press_key(source, *key, cx),
+            Input::PointerButton(button) if button.button == PointerButton::Left => {
+                match button.pressed {
+                    true if self.area.contains(button.position) => {
+                        self.press_at(source, button.position, cx.click_count())
+                    }
+                    true => TranscriptResponse::Ignored,
+                    false if self.selecting => {
+                        self.selecting = false;
+                        match self.selection().is_some() {
+                            true => TranscriptResponse::SelectionChanged,
+                            false => TranscriptResponse::Ignored,
+                        }
+                    }
+                    false => TranscriptResponse::Ignored,
+                }
+            }
+            Input::PointerMoved(moved)
+                if self.selecting && moved.button == Some(PointerButton::Left) =>
+            {
+                self.drag_to(source, moved.position)
+            }
+            Input::FocusGained
+            | Input::FocusLost
+            | Input::Key(_)
+            | Input::Paste(_)
+            | Input::PointerButton(_)
+            | Input::PointerMoved(_)
+            | Input::Resized(_)
+            | Input::Wheel(_) => TranscriptResponse::Ignored,
+        }
+    }
+
+    /// Carries out the action `key` is bound to over `source`; a copy goes
+    /// to the clipboard through `cx`. A key beginning a bound sequence
+    /// answers [`TranscriptResponse::Scrolled`], so the app leaves it alone,
+    /// and waits for the next.
+    fn press_key(
+        &mut self,
+        source: &impl TranscriptSource,
+        key: Key,
+        cx: &mut EventCx<'_>,
+    ) -> TranscriptResponse {
+        let action = match self.keys.press(&DEFAULT_KEYMAP, key).resolution {
+            Resolution::Matched(action) => action,
+            Resolution::Cancelled | Resolution::Pending => return TranscriptResponse::Scrolled,
+            Resolution::NoMatch => return TranscriptResponse::Ignored,
+        };
+        match action {
+            ScrollAction::Bottom => self.scroll.to_bottom(),
+            ScrollAction::ClearSelection if self.selection().is_some() => {
+                self.clear_selection();
+                return TranscriptResponse::SelectionChanged;
+            }
+            ScrollAction::ClearSelection => return TranscriptResponse::Ignored,
+            ScrollAction::Copy => {
+                return match self.selected_text_in(source) {
+                    Some(text) => {
+                        cx.push(Effect::Copy(text));
+                        TranscriptResponse::Copied
+                    }
+                    None => TranscriptResponse::Ignored,
+                };
+            }
+            ScrollAction::LineDown => self.scroll.scroll_by(1),
+            ScrollAction::LineUp => self.scroll.scroll_by(-1),
+            ScrollAction::PageDown => self.scroll.page(1),
+            ScrollAction::PageUp => self.scroll.page(-1),
+            ScrollAction::Top => self.scroll.scroll_to(0),
+        }
+        TranscriptResponse::Scrolled
+    }
+
+    /// Starts a selection at `point` by the granularity `click_count` picks.
+    fn press_at(
+        &mut self,
+        source: &impl TranscriptSource,
+        point: Point,
+        click_count: u8,
+    ) -> TranscriptResponse {
+        let Some(position) = self.position_at(point) else {
+            self.clear_selection();
+            return TranscriptResponse::Ignored;
+        };
+        let granularity = Granularity::from_clicks(click_count);
+        let press = self.expand(source, position, granularity);
+        self.press = Some(press);
+        self.selecting = true;
+        self.selection = Some(Selection {
+            anchor: press.0,
+            granularity,
+            head: press.1,
+        });
+        let hit = self
+            .hit_test(point)
+            .filter(|_| granularity == Granularity::Cell);
+        hit.map_or(
+            TranscriptResponse::SelectionChanged,
+            TranscriptResponse::Clicked,
+        )
+    }
+
+    /// Moves the selection's head to `point`, scrolling when it is above
+    /// or below the transcript.
+    fn drag_to(&mut self, source: &impl TranscriptSource, point: Point) -> TranscriptResponse {
+        let (Some(press), Some(selection)) = (self.press, self.selection) else {
+            return TranscriptResponse::Ignored;
+        };
+        if point.y < self.area.y {
+            self.scroll.scroll_by(-1);
+        } else if point.y >= self.area.bottom() {
+            self.scroll.scroll_by(1);
+        }
+        let inside = Point::new(
+            point
+                .x
+                .clamp(self.area.x, self.area.right().saturating_sub(1)),
+            point
+                .y
+                .clamp(self.area.y, self.area.bottom().saturating_sub(1)),
+        );
+        let Some(position) = self.position_at(inside) else {
+            return TranscriptResponse::Ignored;
+        };
+        let (start, end) = self.expand(source, position, selection.granularity);
+        let (anchor, head) = match position < press.0 {
+            true => (press.1, start),
+            false => (press.0, end),
+        };
+        self.selection = Some(Selection {
+            anchor,
+            granularity: selection.granularity,
+            head,
+        });
+        TranscriptResponse::SelectionChanged
+    }
+
+    /// The text position drawn at `point` last frame; a gap row is the end
+    /// of its block's last line.
+    fn position_at(&self, point: Point) -> Option<TextPosition> {
+        if !self.area.contains(point) {
+            return None;
+        }
+        let visible = self.visible.get(usize::from(point.y - self.area.y))?;
+        let block = self.cache.get(*self.ids.get(visible.index)?)?;
+        let offset = match visible.row {
+            Some(row) => block.layout.offset_at(
+                &block.text,
+                RowCol {
+                    col: point.x - self.area.x,
+                    row,
+                },
+            )?,
+            None => {
+                let line = block.text.lines.len().saturating_sub(1);
+                let offset = block
+                    .text
+                    .lines
+                    .get(line)
+                    .map_or(0, |last| last.plain().len());
+                LineOffset { line, offset }
+            }
+        };
+        Some(TextPosition {
+            index: visible.index,
+            offset,
+        })
+    }
+
+    /// The span `granularity` grows `position` to: itself, its word, or
+    /// its line.
+    fn expand(
+        &self,
+        source: &impl TranscriptSource,
+        position: TextPosition,
+        granularity: Granularity,
+    ) -> (TextPosition, TextPosition) {
+        let at = |offset: usize| TextPosition {
+            index: position.index,
+            offset: LineOffset {
+                line: position.offset.line,
+                offset,
+            },
+        };
+        let text = self.block_text(source, position.index);
+        let plain = text
+            .lines
+            .get(position.offset.line)
+            .map(|line| line.plain())
+            .unwrap_or_default();
+        match granularity {
+            Granularity::Cell => (position, position),
+            Granularity::Line => (at(0), at(plain.len())),
+            Granularity::Word => {
+                let (start, end) = word_bounds(&plain, position.offset.offset);
+                (at(start), at(end))
+            }
+        }
+    }
+
+    /// Block `index`'s text, from the cache or built afresh. The cache is
+    /// read by the source's id, so a block replaced off screen since the
+    /// last sync is never read as the block it replaced.
+    fn block_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
+        let cached = (index < source.len())
+            .then(|| self.cache.get(source.id(index)))
+            .flatten();
+        match cached {
+            Some(block) => block.text.clone(),
+            None => source.build(index, self.width, &self.theme),
+        }
+    }
+}
+
+// ========================================================================
+// TranscriptResponse Implementations
+// ========================================================================
+
+impl Response for TranscriptResponse {
+    fn is_ignored(&self) -> bool {
+        *self == Self::Ignored
+    }
+}
+
+// ========================================================================
+// Functions
+// ========================================================================
+
+/// The bytes of the word around `offset` in `line`; empty at a non-word
+/// character.
+fn word_bounds(line: &str, offset: usize) -> (usize, usize) {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let offset = offset.min(line.len());
+    let start = line[..offset]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_word(*c))
+        .last()
+        .map_or(offset, |(index, _)| index);
+    let end = line[offset..]
+        .char_indices()
+        .find(|(_, c)| !is_word(*c))
+        .map_or(line.len(), |(index, _)| offset + index);
+    (start, end)
+}
+
+/// Whether line `line` of block `index` lies strictly inside `start..end`.
+fn is_between(start: TextPosition, end: TextPosition, index: usize, line: usize) -> bool {
+    let here = (index, line);
+    (start.index, start.offset.line) < here && here < (end.index, end.offset.line)
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    use crate::cell::CellBuffer;
+    use crate::style::{Color, Style};
+    use crate::text::{Span, Version};
+
+    use super::*;
+    use crate::backend::{ButtonInput, PointerMove, WheelInput};
+    use crate::ui::{EventState, FocusTree, Overlay};
+
+    /// Blocks of text, counting the builds; the first `finals` are final,
+    /// and each ends in a span linking to `link` when it is set.
+    struct Blocks {
+        builds: Cell<usize>,
+        finals: usize,
+        items: Vec<(u64, u64, String)>,
+        link: Option<&'static str>,
+    }
+
+    impl Blocks {
+        fn new(count: usize) -> Self {
+            let items = (0..count as u64)
+                .map(|n| (n, 0, format!("block {n} says hello")))
+                .collect();
+            Self {
+                builds: Cell::new(0),
+                finals: 0,
+                items,
+                link: None,
+            }
+        }
+    }
+
+    impl TranscriptSource for Blocks {
+        fn len(&self) -> usize {
+            self.items.len()
+        }
+
+        fn id(&self, index: usize) -> BlockId {
+            BlockId(self.items[index].0)
+        }
+
+        fn version(&self, index: usize) -> Version {
+            Version(self.items[index].1)
+        }
+
+        fn build(&self, index: usize, _width: u16, theme: &Theme) -> Text {
+            self.builds.set(self.builds.get() + 1);
+            let content = self.items[index].2.clone();
+            let text = Span::styled(content, theme.style(Role::Text));
+            let link = self.link.map(|url| Span::link(" here", url));
+            Text::from_spans([text].into_iter().chain(link))
+        }
+
+        fn is_final(&self, index: usize) -> bool {
+            index < self.finals
+        }
+    }
+
+    struct Harness {
+        buffer: CellBuffer,
+        focus: FocusTree,
+        overlay: Overlay,
+        transcript: Transcript,
+    }
+
+    impl Harness {
+        fn new(size: Size) -> Self {
+            Self {
+                buffer: CellBuffer::new(size),
+                focus: FocusTree::new(),
+                overlay: Overlay::new(),
+                transcript: Transcript::new(WidgetId::new("transcript")),
+            }
+        }
+
+        fn draw(&mut self, source: &Blocks) -> Vec<String> {
+            self.draw_themed(source, &Theme::dark())
+        }
+
+        fn draw_themed(&mut self, source: &Blocks, theme: &Theme) -> Vec<String> {
+            self.buffer.clear();
+            let mut frame = Frame::new(
+                &mut self.buffer,
+                &mut self.overlay,
+                &mut self.focus,
+                Instant::now(),
+            );
+            let area = frame.area();
+            self.transcript.lend(source).draw(&mut frame, area, theme);
+            frame.finish();
+            (0..self.buffer.size().height)
+                .map(|y| self.buffer.row_text(y).trim_end().to_owned())
+                .collect()
+        }
+
+        /// Draws on a screen with scrollback; returns the live rows and
+        /// the first row of each committed buffer.
+        fn draw_inline(&mut self, source: &Blocks) -> (Vec<String>, Vec<String>) {
+            self.buffer.clear();
+            let mut scrollback = Vec::new();
+            let mut frame = Frame::new(
+                &mut self.buffer,
+                &mut self.overlay,
+                &mut self.focus,
+                Instant::now(),
+            )
+            .with_scrollback(Some(&mut scrollback));
+            let area = frame.area();
+            self.transcript
+                .lend(source)
+                .draw(&mut frame, area, &Theme::dark());
+            frame.finish();
+            let live = (0..self.buffer.size().height)
+                .map(|y| self.buffer.row_text(y).trim_end().to_owned())
+                .collect();
+            let committed = scrollback
+                .iter()
+                .map(|rows| rows.row_text(0).trim_end().to_owned())
+                .collect();
+            (live, committed)
+        }
+
+        fn resize(&mut self, size: Size) {
+            self.buffer.resize(size);
+        }
+
+        fn input(&mut self, source: &Blocks, input: Input, clicks: u8) -> TranscriptResponse {
+            let mut state = EventState::new(Instant::now(), self.buffer.size());
+            state.click_count = clicks;
+            let mut cx = EventCx::new(&mut state, &mut self.focus);
+            self.transcript.lend(source).handle(&input, &mut cx)
+        }
+    }
+
+    fn button(x: u16, y: u16, pressed: bool) -> Input {
+        Input::PointerButton(ButtonInput {
+            button: PointerButton::Left,
+            mods: Mods::NONE,
+            position: Point::new(x, y),
+            pressed,
+        })
+    }
+
+    fn drag(x: u16, y: u16) -> Input {
+        Input::PointerMoved(PointerMove {
+            button: Some(PointerButton::Left),
+            mods: Mods::NONE,
+            position: Point::new(x, y),
+        })
+    }
+
+    #[test]
+    fn test_click_on_a_linked_span_reports_its_url() {
+        let url = "https://a.example";
+        let source = Blocks {
+            link: Some(url),
+            ..Blocks::new(1)
+        };
+        let mut harness = Harness::new(Size::new(30, 2));
+        assert_eq!(harness.draw(&source)[0], "block 0 says hello here");
+        let TranscriptResponse::Clicked(hit) = harness.input(&source, button(20, 0, true), 1)
+        else {
+            panic!("a click on the link is a click");
+        };
+        assert_eq!(harness.transcript.link_at(hit).as_deref(), Some(url));
+        let TranscriptResponse::Clicked(hit) = harness.input(&source, button(2, 0, true), 1) else {
+            panic!("a click on the text is a click");
+        };
+        assert_eq!(harness.transcript.link_at(hit), None);
+    }
+
+    #[test]
+    fn test_idle_frame_builds_no_block() {
+        let source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        let first = harness.draw(&source);
+        let built = source.builds.get();
+        let second = harness.draw(&source);
+        assert_eq!(source.builds.get(), built);
+        assert_eq!(first, second);
+        assert_eq!(first[5], "block 49 says hello");
+    }
+
+    #[test]
+    fn test_bumping_one_version_rebuilds_only_that_block() {
+        let mut source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        let built = source.builds.get();
+        source.items[48].1 = 1;
+        source.items[48].2 = "block 48 changed".into();
+        let rows = harness.draw(&source);
+        assert_eq!(source.builds.get(), built + 1);
+        assert!(rows.contains(&"block 48 changed".to_owned()));
+    }
+
+    #[test]
+    fn test_only_blocks_in_or_near_the_viewport_are_built_on_first_draw_at_the_tail() {
+        let source = Blocks::new(10_000);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        assert!(source.builds.get() <= 8, "built {}", source.builds.get());
+    }
+
+    #[test]
+    fn test_hit_test_returns_the_block_and_byte_offset_under_a_cell() {
+        let source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(9, 9));
+        let rows = harness.draw(&source);
+        assert_eq!(rows[0..3], ["block 0", "says", "hello"]);
+        let hit = harness.transcript.hit_test(Point::new(2, 1)).unwrap();
+        assert_eq!(hit.index, 0);
+        assert_eq!(hit.block, BlockId(0));
+        assert_eq!(
+            hit.offset,
+            LineOffset {
+                line: 0,
+                offset: 10
+            },
+            "the 'y' of says"
+        );
+    }
+
+    #[test]
+    fn test_selection_across_blocks_copies_text_with_wrapped_rows_rejoined() {
+        let source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(9, 9));
+        harness.draw(&source);
+        harness.input(&source, button(0, 1, true), 1);
+        harness.input(&source, drag(4, 3), 1);
+        harness.input(&source, button(4, 3, false), 1);
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert_eq!(text, "says hello\nbloc");
+        let rows = harness.draw(&source);
+        let selected = Theme::dark().style(Role::Selection);
+        assert_eq!(
+            harness.buffer.get(Point::new(0, 1)).map(|cell| cell.style),
+            Some(selected)
+        );
+        assert_eq!(rows.len(), 9);
+    }
+
+    #[test]
+    fn test_selection_follows_its_blocks_when_one_is_inserted_before_the_tail() {
+        let mut source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.input(&source, button(0, 1, true), 2);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "block");
+        source
+            .items
+            .insert(2, (99, 0, String::from("tool started")));
+        harness.draw(&source);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "block");
+        harness.input(&source, drag(2, 2), 1);
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert_eq!(
+            text, "block 1 says hello\ntool",
+            "the press anchor moved too"
+        );
+    }
+
+    #[test]
+    fn test_selection_goes_when_a_selected_block_goes() {
+        let mut source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.input(&source, button(0, 1, true), 2);
+        source.items.remove(1);
+        harness.draw(&source);
+        assert_eq!(harness.transcript.selected_text(&source), None);
+    }
+
+    #[test]
+    fn test_selection_past_a_shrunk_block_is_clamped_to_its_text() {
+        let mut source = Blocks::new(2);
+        let mut harness = Harness::new(Size::new(30, 4));
+        harness.draw(&source);
+        harness.input(&source, button(15, 1, true), 2);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "hello");
+        source.items[1].1 = 1;
+        source.items[1].2 = "ééééééé".into();
+        harness.draw(&source);
+        assert_eq!(
+            harness.transcript.selected_text(&source).unwrap(),
+            "é",
+            "the start floors to a char boundary and the end to the text"
+        );
+        source.items[1].1 = 2;
+        source.items[1].2 = "hi".into();
+        harness.draw(&source);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "");
+    }
+
+    #[test]
+    fn test_double_click_selects_a_word() {
+        let source = Blocks::new(2);
+        let mut harness = Harness::new(Size::new(30, 4));
+        harness.draw(&source);
+        harness.input(&source, button(10, 0, true), 2);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "says");
+    }
+
+    #[test]
+    fn test_width_change_keeps_the_top_visible_block_in_view() {
+        let source = Blocks::new(200);
+        let mut harness = Harness::new(Size::new(30, 5));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_by(-60);
+        let rows = harness.draw(&source);
+        let top = rows[0].clone();
+        harness.resize(Size::new(9, 5));
+        let narrow = harness.draw(&source);
+        let number = top.split_whitespace().nth(1).unwrap();
+        assert!(
+            narrow.iter().any(|row| row.ends_with(number)),
+            "{top:?} gone from {narrow:?}"
+        );
+    }
+
+    #[test]
+    fn test_removed_block_is_dropped_from_the_cache() {
+        let mut source = Blocks::new(5);
+        let mut harness = Harness::new(Size::new(30, 10));
+        harness.draw(&source);
+        assert!(harness.transcript.cache.get(BlockId(2)).is_some());
+        source.items.remove(2);
+        let rows = harness.draw(&source);
+        assert!(harness.transcript.cache.get(BlockId(2)).is_none());
+        assert!(!rows.iter().any(|row| row.contains("block 2")));
+    }
+
+    #[test]
+    fn test_block_replaced_off_screen_drops_its_cache_within_a_sweep() {
+        let mut source = Blocks::new(40);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_to(0);
+        harness.draw(&source);
+        assert!(harness.transcript.cache.get(BlockId(2)).is_some());
+        harness.transcript.scroll().scroll_to(30);
+        harness.draw(&source);
+        source.items[2] = (99, 0, String::from("tool finished"));
+        for _ in 0..source.len().div_ceil(SWEEP_BLOCKS) {
+            harness.draw(&source);
+        }
+        assert!(harness.transcript.cache.get(BlockId(2)).is_none());
+        assert!(
+            harness.transcript.cache.get(BlockId(99)).is_none(),
+            "not built"
+        );
+    }
+
+    #[test]
+    fn test_block_replaced_mid_list_is_hit_and_selected_as_the_new_block() {
+        let mut source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        source.items[1] = (99, 0, String::from("tool finished"));
+        let rows = harness.draw(&source);
+        assert_eq!(rows[1], "tool finished");
+        let hit = harness.transcript.hit_test(Point::new(0, 1)).unwrap();
+        assert_eq!(hit.block, BlockId(99));
+        assert!(harness.transcript.cache.get(BlockId(1)).is_none());
+        harness.input(&source, button(0, 1, true), 2);
+        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "tool");
+    }
+
+    #[test]
+    fn test_block_replaced_off_screen_is_copied_as_the_new_block() {
+        let mut source = Blocks::new(40);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_to(0);
+        harness.draw(&source);
+        harness.input(&source, button(0, 0, true), 1);
+        harness.input(&source, drag(0, 5), 1);
+        harness.input(&source, button(0, 5, false), 1);
+        source.items[2] = (99, 0, String::from("tool finished"));
+        harness.transcript.scroll().scroll_to(30);
+        harness.draw(&source);
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert!(text.contains("tool finished"), "{text:?}");
+        assert!(!text.contains("block 2"), "{text:?}");
+    }
+
+    #[test]
+    fn test_theme_change_rebuilds_blocks_in_the_new_colours() {
+        let source = Blocks::new(3);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        let red = Style::new().fg(Color::Indexed(1));
+        let themed = Theme::dark().with_style(Role::Text, red);
+        harness.draw_themed(&source, &themed);
+        assert_eq!(
+            harness.buffer.get(Point::new(0, 0)).map(|cell| cell.style),
+            Some(red)
+        );
+        let built = source.builds.get();
+        harness.draw_themed(&source, &themed);
+        assert_eq!(source.builds.get(), built, "the same theme builds nothing");
+    }
+
+    #[test]
+    fn test_scrolled_back_view_stays_put_while_the_tail_streams() {
+        let mut source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(30, 5));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_by(-20);
+        let before = harness.draw(&source);
+        source.items[99].1 += 1;
+        source.items[99]
+            .2
+            .push_str(" and more and more and more words");
+        assert_eq!(harness.draw(&source), before);
+    }
+
+    #[test]
+    fn test_horizontal_wheel_is_left_to_others_and_does_not_scroll() {
+        let source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(30, 5));
+        let before = harness.draw(&source);
+        let wheel = |cols: i16, rows: i16| {
+            Input::Wheel(WheelInput {
+                cols,
+                mods: Mods::NONE,
+                position: Point::new(1, 1),
+                rows,
+            })
+        };
+        let response = harness.input(&source, wheel(-1, 0), 0);
+        assert_eq!(response, TranscriptResponse::Ignored);
+        assert_eq!(harness.draw(&source), before);
+        let response = harness.input(&source, wheel(0, -1), 0);
+        assert_eq!(response, TranscriptResponse::Scrolled);
+        assert_ne!(harness.draw(&source), before);
+    }
+
+    #[test]
+    fn test_streaming_at_the_bottom_shows_the_newest_text() {
+        let mut source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(20, 4));
+        harness.draw(&source);
+        source.items[99].1 += 1;
+        source.items[99].2.push_str(" tail");
+        let rows = harness.draw(&source);
+        assert_eq!(rows[2..], ["block 99 says hello", "tail"]);
+    }
+
+    #[test]
+    fn test_block_marked_final_is_committed_once_and_leaves_the_live_region() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(3);
+        source.finals = 1;
+        let (live, committed) = harness.draw_inline(&source);
+        assert_eq!(committed, ["block 0 says hello"]);
+        assert_eq!(live[..2], ["block 1 says hello", "block 2 says hello"]);
+        let (live, committed) = harness.draw_inline(&source);
+        assert!(committed.is_empty(), "committed once");
+        assert!(!live.iter().any(|row| row.contains("block 0")), "{live:?}");
+        assert_eq!(
+            harness.transcript.lend(&source).measure(30, &Theme::dark()),
+            2
+        );
+        let hit = harness.transcript.hit_test(Point::new(0, 0)).unwrap();
+        assert_eq!(hit.index, 1, "indices stay the source's");
+    }
+
+    #[test]
+    fn test_streaming_block_stays_live_until_marked_final() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(2);
+        source.finals = 1;
+        harness.draw_inline(&source);
+        source.items[1].1 += 1;
+        source.items[1].2.push_str(" and more");
+        let (live, committed) = harness.draw_inline(&source);
+        assert!(committed.is_empty(), "still streaming");
+        assert_eq!(live[0], "block 1 says hello and more");
+        source.finals = 2;
+        let (live, committed) = harness.draw_inline(&source);
+        assert_eq!(committed, ["block 1 says hello and more"]);
+        assert!(live.iter().all(String::is_empty), "{live:?}");
+    }
+
+    #[test]
+    fn test_fullscreen_frame_never_commits_final_blocks() {
+        let mut harness = Harness::new(Size::new(30, 4));
+        let mut source = Blocks::new(2);
+        source.finals = 2;
+        let rows = harness.draw(&source);
+        assert_eq!(rows[..2], ["block 0 says hello", "block 1 says hello"]);
+    }
+
+    #[test]
+    fn test_a_bound_copy_key_copies_and_an_unbound_escape_keeps_the_selection() {
+        let source = Blocks::new(3);
+        let mut keymap = Transcript::default_keymap();
+        keymap.bind_notation("y", ScrollAction::Copy).unwrap();
+        keymap.unbind_notation("<esc>").unwrap();
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.transcript = Transcript::new(WidgetId::new("transcript")).keymap(Arc::new(keymap));
+        harness.transcript.focused = true;
+        harness.draw(&source);
+        let escape = Input::Key(Key::new(KeyCode::Escape, Mods::NONE));
+        assert_eq!(
+            harness.input(&source, escape.clone(), 1),
+            TranscriptResponse::Ignored
+        );
+        let copy = Input::Key(Key::char('y'));
+        assert_eq!(
+            harness.input(&source, copy.clone(), 1),
+            TranscriptResponse::Ignored
+        );
+        harness.input(&source, button(0, 0, true), 2);
+        harness.input(&source, button(0, 0, false), 2);
+        assert_eq!(
+            harness.input(&source, escape, 1),
+            TranscriptResponse::Ignored
+        );
+        assert!(harness.transcript.selection().is_some());
+        let mut state = EventState::new(Instant::now(), harness.buffer.size());
+        let mut cx = EventCx::new(&mut state, &mut harness.focus);
+        let response = harness.transcript.lend(&source).handle(&copy, &mut cx);
+        assert_eq!(response, TranscriptResponse::Copied);
+        assert_eq!(state.effects, [Effect::Copy("block".into())]);
+    }
+
+    #[test]
+    fn test_copy_key_after_a_commit_copies_the_selected_live_block() {
+        let mut source = Blocks::new(3);
+        source.finals = 1;
+        let mut keymap = Transcript::default_keymap();
+        keymap.bind_notation("y", ScrollAction::Copy).unwrap();
+        let mut harness = Harness::new(Size::new(30, 4));
+        harness.transcript = Transcript::new(WidgetId::new("transcript")).keymap(Arc::new(keymap));
+        harness.transcript.focused = true;
+        harness.draw_inline(&source);
+        harness.draw_inline(&source);
+        harness.input(&source, button(6, 0, true), 2);
+        harness.input(&source, button(6, 0, false), 2);
+        let mut state = EventState::new(Instant::now(), harness.buffer.size());
+        let mut cx = EventCx::new(&mut state, &mut harness.focus);
+        let copy = Input::Key(Key::char('y'));
+        let response = harness.transcript.lend(&source).handle(&copy, &mut cx);
+        assert_eq!(response, TranscriptResponse::Copied);
+        assert_eq!(state.effects, [Effect::Copy("1".into())]);
+    }
+}

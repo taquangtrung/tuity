@@ -1,0 +1,26 @@
+//! Text for the terminal: widths per grapheme cluster, styled spans and
+//! lines, sanitizing, ANSI SGR input, Markdown with the `markdown` feature
+//! and code highlighting with `syntax`, wrapping, and the layout cache.
+
+mod ansi;
+mod cache;
+#[cfg(feature = "markdown")]
+mod markdown;
+mod sanitize;
+mod styled;
+#[cfg(feature = "syntax")]
+mod syntax;
+pub mod width;
+mod wrap;
+
+pub use ansi::parse_ansi;
+pub use cache::{BlockId, CachedBlock, LayoutCache, Version};
+#[cfg(feature = "syntax")]
+pub use markdown::render_markdown_highlighted;
+#[cfg(feature = "markdown")]
+pub use markdown::{MarkdownBlocks, render_markdown};
+pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanitize};
+pub use styled::{Line, Span, Text};
+#[cfg(feature = "syntax")]
+pub use syntax::SyntaxHighlighter;
+pub use wrap::{LayoutRow, LineOffset, RowCol, TextLayout, WrapMode, wrap};

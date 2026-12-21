@@ -1,0 +1,205 @@
+# The view tier
+
+The view tier lets an app describe its screen as a tree of elements built from its state, instead of owning widgets and routing input to them by hand. The app implements [`App`]: `view` returns the tree, and each control reports changes through a callback that runs on the app's state.
+
+The tree is rebuilt on every input and every frame, but the widgets it describes live on in a store, keyed by id. A text field keeps its caret and a transcript its scroll position between rebuilds.
+
+The view tier sits on top of the low-level tier and changes nothing in it. [`run_app`] runs an `App` through the same runtime as `run`. `ViewApp` wraps an `App` as an ordinary `Application`, so an inline viewport, a test window, or your own driver runs a view app like any other.
+
+## A first app
+
+```rust
+use tuity::text::Line;
+use tuity::view::controls::{button, checkbox, text_field};
+use tuity::view::{App, Element, column, row, text};
+
+#[derive(Default)]
+struct Settings {
+    name: String,
+    saved: bool,
+    wrap: bool,
+}
+
+impl App for Settings {
+    fn view(&self) -> Element<'_, Self> {
+        column([
+            text(Line::raw("Settings")),
+            text_field(&self.name)
+                .on_change(|app: &mut Self, name| app.name = name)
+                .into(),
+            checkbox("Wrap lines", self.wrap)
+                .on_change(|app: &mut Self, wrap| app.wrap = wrap)
+                .into(),
+            row([button("Save").on_press(|app: &mut Self| app.saved = true).into()]),
+        ])
+        .gap(1)
+    }
+}
+```
+
+Run it with `run_app(RunOptions::default(), |_waker| Settings::default())`, which returns the app when it quits.
+
+The controls show values from the app (`&self.name`, `self.wrap`), and every change goes back through a callback. A control without a callback is read-only: a checkbox with no `on_change` keeps showing the app's value, and a button with no `on_press` is drawn disabled.
+
+## How an input flows
+
+On each input the view tier:
+
+1. Builds the tree with `view` and syncs it into the store, creating widgets for new ids and dropping widgets whose ids are gone.
+2. Routes the input through the focus tree to the control it reaches, which hands it to its widget.
+3. Drops the tree, then runs the callbacks the input queued, in order, on `&mut` app. Callbacks are `'static` closures, so the tree's borrow of the app has ended by the time they run.
+4. Offers a key no control used to [`App::key`], the app's keymap.
+5. Asks [`App::should_quit`]. Callbacks can only change the app's state, so quitting is state too.
+
+Other threads change the app by sending an [`Update`] (a boxed `FnOnce(&mut A)`) through the waker `run_app` passes to the builder. The screen is drawn again after each one.
+
+## Ids
+
+A control's widget is stored under its id. By default the id is the control's path in the tree: the root, then the index of each child on the way down. `.id("name")` gives an element a name instead, and the children of a named element take their ids from that name.
+
+Path ids are stable only while the shape of the tree is. If a container gains or loses a child between rebuilds, the controls after that point shift, and would take each other's widgets. To catch this:
+
+- Debug builds panic on an unnamed control that may have shifted this way, and on two elements with the same id.
+- Release builds give the later of two clashing elements an id of its own, so each keeps its widget and callbacks.
+
+Name the controls of any list that grows or shrinks.
+
+## Layout
+
+A `column` stacks its children and a `row` places them side by side, with `.gap(cells)` between them and `.padding(edges)` inside. Each element's `.width` and `.height` take an `Extent`:
+
+- `Auto`, the default, is the content's own size: its rows in a column, and in a row its natural width when it has one (a button does) or an equal share of the rest otherwise.
+- `Cells(n)` is a fixed size.
+- `Flex(weight)` shares what is left among the flexible children by weight.
+- `Percent(p)` is a share of the container.
+
+`.bordered(title)` draws a border around an element with the title in its top edge. `.autofocus()` gives a control the keyboard whenever nothing has it.
+
+## Scrolling
+
+What does not fit is cut at the container's edge. To scroll it instead, wrap it in `scroll(child)`. The child is laid out at its full height, and the element shows a slice of it, with a scroll bar down its right edge when the child is taller.
+
+- **The wheel** over it scrolls it.
+- **Tab** to a control out of sight scrolls that control into view.
+- **Clicks** reach the control drawn under the pointer.
+- **PageUp, PageDown, Home, and End** scroll the innermost `scroll` around the focused control, when that control does not use the key. This happens before the app's `key` sees it.
+- **Ctrl+Home and Ctrl+End** do the same, so a text field, which keeps Home and End for its caret, can still reach the top and bottom.
+
+`scroll(child).horizontal()` scrolls sideways instead, and `.both()` scrolls both ways. The child is then laid out at its natural width, such as a row of buttons side by side or a fixed `.width(Extent::Cells(n))`. When that is wider than the view, a bar runs along the bottom edge, the sideways wheel or Shift with the wheel scrolls it, and Tab to a control off to one side scrolls it into view.
+
+When a `scroll` shares a column with other elements, give it a height, such as `.height(Extent::Flex(1))`. Sized to its content, it takes the child's full height and is cut like any other element.
+
+```rust
+use tuity::text::Line;
+use tuity::view::controls::checkbox;
+use tuity::view::layout::Extent;
+use tuity::view::{App, Element, column, scroll, text};
+
+const LABELS: [&str; 6] = ["Wrap", "Numbers", "Ruler", "Spelling", "Autosave", "Backups"];
+
+#[derive(Default)]
+struct Options {
+    flags: [bool; 6],
+}
+
+impl App for Options {
+    fn view(&self) -> Element<'_, Self> {
+        let flags = LABELS.iter().zip(self.flags).enumerate().map(|(index, (label, on))| {
+            checkbox(label, on)
+                .on_change(move |app: &mut Self, on| app.flags[index] = on)
+                .into()
+        });
+        column([
+            text(Line::raw("Options")),
+            scroll(column(flags)).height(Extent::Flex(1)),
+        ])
+    }
+}
+```
+
+## Layers
+
+A layer draws an element above the rest of the screen. `overlay_if(show, layer(content, size))` adds one when `show` is true. A hidden layer still keeps its slot in the tree, so the ids after it stay the same. `.modal()` keeps Tab inside the layer while it shows; when it closes, the keyboard returns to the control that had it.
+
+```rust
+use tuity::geometry::Size;
+use tuity::text::Line;
+use tuity::view::controls::button;
+use tuity::view::{App, Element, column, layer, row, text};
+
+#[derive(Default)]
+struct Editor {
+    confirming: bool,
+}
+
+impl App for Editor {
+    fn view(&self) -> Element<'_, Self> {
+        let dialog = row([
+            button("Yes").on_press(|app: &mut Self| app.confirming = false).into(),
+            button("No").on_press(|app: &mut Self| app.confirming = false).into(),
+        ])
+        .gap(2)
+        .bordered("Discard?");
+        column([text(Line::raw("Esc to discard"))])
+            .overlay_if(self.confirming, layer(dialog, Size::new(24, 3)).modal())
+    }
+}
+```
+
+## The controls
+
+Each control is a thin wrapper over a widget of the low-level tier, in `tuity::view::controls`:
+
+| Control | Shows | Reports |
+|---------|-------|---------|
+| `button(label)` | a label in brackets | `on_press` |
+| `checkbox(label, checked)` | a box and a label | `on_change(bool)` |
+| `select(options, chosen)` | the chosen value; opens a list | `on_change(T)` |
+| `text_field(value)` | one line, `.masked()` for a password | `on_change(String)`, `on_submit` |
+| `tabs(titles, selected)` | a row of titles, one selected | `on_select(index)` |
+| `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty | `on_change(String)`, `on_submit` |
+| `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |
+| `list(source)` | rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
+| `table(source, &columns)` | a header and rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
+| `transcript(source)` | blocks of a lent source | `on_click(hit)`, `.copy_on_select()` |
+| `status_line().left(segment).right(segment)` | segments dropped by priority | nothing |
+| `rule(title)` | a line across its row | nothing |
+
+`text(content)` draws wrapped text.
+
+A few controls take care not to copy or compare more than needed:
+
+- A text field takes the app's value only when it differs from its own, so the caret stays put while the app follows the edits.
+- A text area compares a `version` that the app bumps whenever it changes the text itself, so a rebuild compares a number rather than the whole text.
+- The picker, list, table, and transcript are lent the app's data on each call and never copy it. [Lists, tables, and tabs](lists-and-tables.md) covers lists and tables in depth.
+
+To write a control of your own, implement [`Control`]:
+
+- `create` makes the control's widget for an id.
+- `sync` copies the props into the widget.
+- `handle` turns the widget's response into callback calls.
+- `draw` and `measure` pass through to the widget.
+
+`Element::control` turns it into an element.
+
+## Testing
+
+`TreeWindow` runs a view app headless and finds controls by the text they show. See [testing a view app](testing.md#testing-a-view-app).
+
+## When to stay on the low-level tier
+
+The view tier rebuilds the tree on every input and every frame. On a 9-field form that costs about 6 µs to handle a key and 52 µs for a whole frame (see [the `view_form` benchmark](../benchmarks/README.md)). That is small next to a terminal's frame budget, but it is not free. Stay on the low-level tier when:
+
+- the screen is one or two large widgets, such as a transcript and an editor, where routing by hand takes a few lines and the tree adds nothing;
+- you need full control over the order widgets draw and register in;
+- you need a widget the view tier has no control for, and would rather not write one;
+- the app is already written against `Application`. Both tiers share widgets, focus, and the runtime, so nothing forces a move.
+
+Both tiers can live in one program: a `ViewApp` is an `Application`, and a low-level app can keep its own `Store` and draw a tree into one area of its frame.
+
+[`App`]: https://docs.rs/tuity/latest/tuity/view/trait.App.html
+[`App::key`]: https://docs.rs/tuity/latest/tuity/view/trait.App.html#method.key
+[`App::should_quit`]: https://docs.rs/tuity/latest/tuity/view/trait.App.html#method.should_quit
+[`Control`]: https://docs.rs/tuity/latest/tuity/view/trait.Control.html
+[`Update`]: https://docs.rs/tuity/latest/tuity/view/type.Update.html
+[`run_app`]: https://docs.rs/tuity/latest/tuity/view/fn.run_app.html

@@ -1,0 +1,140 @@
+# The transcript
+
+[`Transcript`] is a virtualized list of text blocks, the widget to build a chat, a log, or an agent's session on. Its cost per frame depends on the rows on screen and the blocks that changed, not on the length of the list: an idle frame at 10,000 blocks costs about the same as at 100 (see [the benchmarks](../benchmarks/README.md)).
+
+## How it stays fast
+
+- Each block's wrapped layout is cached by block id, version, and width. An idle frame builds nothing, and a streaming block rebuilds only itself. Drawing with a different theme clears the cache, so blocks rebuild in the new colours.
+- Only blocks in or near the viewport are built. The rest keep an estimated height, corrected when they scroll into view, without making the view jump at the bottom.
+- Heights live in a Fenwick tree, so finding the block at a row is O(log n).
+- Drawing, hit-testing, and selection share one layout, so they never disagree.
+
+## The source
+
+The app keeps its own data and implements [`TranscriptSource`] over it. The transcript asks for a block's text only when the block's version or the width changed.
+
+```rust
+use tuity::style::{Role, Theme};
+use tuity::text::{BlockId, Line, Text, Version};
+use tuity::widgets::TranscriptSource;
+
+struct Message {
+    id: u64,
+    text: String,
+    version: u64,
+}
+
+struct Log {
+    messages: Vec<Message>,
+}
+
+impl Log {
+    /// Appends to the last message, as a stream does: bump its version.
+    fn append(&mut self, piece: &str) {
+        if let Some(last) = self.messages.last_mut() {
+            last.text.push_str(piece);
+            last.version += 1;
+        }
+    }
+}
+
+impl TranscriptSource for Log {
+    fn len(&self) -> usize {
+        self.messages.len()
+    }
+
+    fn id(&self, index: usize) -> BlockId {
+        BlockId(self.messages[index].id)
+    }
+
+    fn version(&self, index: usize) -> Version {
+        Version(self.messages[index].version)
+    }
+
+    fn build(&self, index: usize, _width: u16, theme: &Theme) -> Text {
+        let style = theme.style(Role::Text);
+        let lines = self.messages[index].text.lines();
+        Text::new(lines.map(|line| Line::styled(line.to_owned(), style)).collect())
+    }
+
+    fn gap(&self, _index: usize) -> u16 {
+        1
+    }
+}
+
+let mut log = Log { messages: vec![Message { id: 0, text: String::new(), version: 0 }] };
+log.append("hello");
+assert_eq!(log.version(0), Version(1));
+```
+
+A source must follow three rules:
+
+- **Ids are stable.** A block keeps its id for its whole life. Reusing an id for different content shows stale text.
+- **Every change bumps the version.** The version is the only way the transcript learns that a block changed.
+- **`build` is pure.** The transcript calls it whenever it needs the block, and may never call it for a block that stays off screen.
+
+## Drawing and input
+
+Keep the transcript next to its source, and lend the source on each call, as `examples/chat.rs` does:
+
+```rust
+use tuity::backend::Input;
+use tuity::style::Theme;
+use tuity::ui::{EventCx, Frame, Widget};
+use tuity::widgets::{Transcript, TranscriptResponse, TranscriptSource};
+
+struct Chat<S> {
+    transcript: Transcript,
+    log: S,
+}
+
+impl<S: TranscriptSource> Chat<S> {
+    fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
+        let area = frame.area();
+        self.transcript.lend(&self.log).draw(frame, area, theme);
+    }
+
+    fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) -> TranscriptResponse {
+        self.transcript.lend(&self.log).handle(input, cx)
+    }
+}
+```
+
+The transcript scrolls with the wheel, the arrow keys, Page Up and Page Down, Home and End. It sticks to the bottom as new rows arrive. Once the user scrolls up it stays put, and it sticks again when they return to the bottom.
+
+## Selection and hit-testing
+
+Press and drag to select text; double click selects a word and triple click a line. When the drag ends, the response is `TranscriptResponse::SelectionChanged`. `selected_text(&source)` then returns the selected text, with rows that were split only by wrapping joined back together. To copy it through OSC 52, queue `Effect::Copy` with it.
+
+`hit_test(point)` maps a cell to the block and text offset drawn there in the last frame, for example to fold a tool call on click. A single click also returns `TranscriptResponse::Clicked` with the same hit.
+
+## Hyperlinks
+
+A span made with `Span::link(text, url)`, or any span given `.with_link(url)`, is a hyperlink. It draws in the theme's `Role::Link` style under the span's own style. The screen writes it inside an OSC 8 sequence, so a terminal that supports OSC 8 makes it clickable. The URL is sanitized first: control characters are removed and anything outside printable ASCII is percent-encoded, so it cannot end the sequence early.
+
+`parse_ansi` turns the OSC 8 links in a program's output into linked spans. For a terminal that prints OSC 8 as garbage, set `SessionOptions::hyperlinks` to `false`; the text still draws in the link style.
+
+A click on a link returns `TranscriptResponse::Clicked` like any click, and `link_at(hit)` returns its URL. The transcript never opens a link itself; the app decides:
+
+```rust
+use std::sync::Arc;
+
+use tuity::widgets::{Transcript, TranscriptResponse};
+
+/// The URL of the link a click landed on, if it landed on one.
+fn clicked_link(transcript: &Transcript, response: &TranscriptResponse) -> Option<Arc<str>> {
+    let TranscriptResponse::Clicked(hit) = response else { return None };
+    transcript.link_at(*hit)
+}
+```
+
+## Markdown
+
+To render blocks as Markdown, and to stream long replies cheaply, see [Markdown](markdown.md).
+
+## Inline mode
+
+In an inline viewport, the transcript moves finished blocks into the terminal's own scrollback. The source marks a block finished with `is_final`. See [committing to scrollback](fullscreen-vs-inline.md#committing-to-scrollback).
+
+[`Transcript`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Transcript.html
+[`TranscriptSource`]: https://docs.rs/tuity/latest/tuity/widgets/trait.TranscriptSource.html

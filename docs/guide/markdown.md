@@ -1,0 +1,119 @@
+# Markdown
+
+The `markdown` feature renders Markdown into styled text for a [transcript](transcript.md), and keeps a streaming reply cheap to redraw. The `syntax` feature adds highlighted code blocks on top.
+
+```sh
+cargo add tuity --features markdown
+# or, with highlighted code blocks:
+cargo add tuity --features syntax
+```
+
+## Rendering a block
+
+`render_markdown(source, width, theme)` renders Markdown into styled `Text`. It supports CommonMark plus GitHub tables, strikethrough, and task lists. Call it from `build` with the width the transcript passes, so a resize renders the block again:
+
+```rust
+use tuity::style::Theme;
+use tuity::text::{BlockId, Text, Version, render_markdown};
+use tuity::widgets::TranscriptSource;
+
+struct Reply {
+    text: String,
+    version: u64,
+}
+
+struct Replies(Vec<Reply>);
+
+impl TranscriptSource for Replies {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn id(&self, index: usize) -> BlockId {
+        BlockId(index as u64)
+    }
+
+    fn version(&self, index: usize) -> Version {
+        Version(self.0[index].version)
+    }
+
+    fn build(&self, index: usize, width: u16, theme: &Theme) -> Text {
+        render_markdown(&self.0[index].text, width, theme)
+    }
+}
+```
+
+How the output is laid out:
+
+- **Paragraphs and headings** outside any list or quote stay one line each. The transcript wraps them, and a copied selection joins them back.
+- **List items and block quotes** are wrapped by the renderer, so a wrapped row keeps its item's indent or its quote's bar.
+- **Code blocks** keep their lines as written, under a dim line that names the fence's language. A fence that a stream has not closed yet renders as code up to where the stream is.
+- **Links** become linked spans (see [hyperlinks](transcript.md#hyperlinks)).
+
+Each element draws in a theme role:
+
+| Element                              | Role           |
+|--------------------------------------|----------------|
+| Headings                             | `Role::Title`  |
+| Code                                 | `Role::Info`   |
+| List markers                         | `Role::Accent` |
+| Quote bars, rules, and table borders | `Role::Border` |
+
+## Highlighting code
+
+With the `syntax` feature, `SyntaxHighlighter` highlights a code block by the language its fence names. The name can be an id, an alias, or a file extension, so `rust`, `Rust`, and `rs` all work. The highlighter holds the grammars bundled with [syntactic](https://crates.io/crates/syntactic). Creating one is cheap, but it compiles each grammar the first time a block in that language is highlighted and keeps it, so create one per app and share it:
+
+```rust
+use std::sync::Arc;
+
+use tuity::style::Theme;
+use tuity::text::{SyntaxHighlighter, render_markdown_highlighted};
+use tuity::widgets::MarkdownLog;
+
+let highlighter = Arc::new(SyntaxHighlighter::new());
+let log = MarkdownLog::new().with_highlighter(Arc::clone(&highlighter));
+// or, for one block:
+let source = "~~~rust\nfn main() {}\n~~~\n";
+let text = render_markdown_highlighted(source, 40, &Theme::dark(), &highlighter);
+# drop((log, text));
+```
+
+| Token                | Role            |
+|----------------------|-----------------|
+| Keywords             | `Role::Accent`  |
+| Strings              | `Role::Success` |
+| Numbers, constants   | `Role::Warning` |
+| Comments             | `Role::Dim`     |
+| Functions            | `Role::Info`    |
+| Types                | `Role::Title`   |
+
+A theme can restyle any of them with a custom role named `syntax.` plus the highlight name, such as `Role::Custom("syntax.keyword")`. A fence with no language, or a language no grammar knows, draws as plain code.
+
+The highlighter remembers the blocks it highlighted last, line by line. A token streamed into a code block re-tokenizes only the line it changed, so highlighted code costs about a third more than plain code, at any length.
+
+## Streaming a long reply
+
+A transcript rebuilds a whole block when its version changes. If a reply is one block, every streamed token re-renders all of it. `MarkdownLog` avoids this by splitting each reply into its top-level Markdown blocks, each its own transcript block, so a token rebuilds only the blocks it can change. On a 32 KiB reply that is tens of microseconds per token instead of milliseconds (see [the benchmarks](../benchmarks/README.md)).
+
+`MarkdownLog` is itself a `TranscriptSource`, so the app lends it to a transcript like any other source. It finds a block in O(log replies):
+
+```rust
+use tuity::widgets::{MarkdownLog, TranscriptSource};
+
+let mut log = MarkdownLog::new();
+log.push_reply(); // a new reply starts
+log.append("# Weather\n\nSunny, "); // each streamed piece
+log.append("then rain.\n");
+log.finish(); // the reply is complete
+
+assert_eq!(log.len(), 2, "a heading and a paragraph");
+assert_eq!(log.reply_of(1), 0);
+```
+
+`reply_of(index)` maps a transcript block, as a click reports it, back to its reply. `examples/markdown.rs` streams its replies this way.
+
+In an inline viewport, `MarkdownLog` marks each block final as soon as more text can no longer change it, so a long reply moves to the scrollback a block at a time while it is still streaming (see [committing to scrollback](fullscreen-vs-inline.md#committing-to-scrollback)).
+
+### With your own source
+
+An app with its own source can split replies with `MarkdownBlocks`, which `MarkdownLog` is built on. Call `update` as the reply grows, then give each block `range(index)` of the text to render and `version(index)` as its version. A link whose reference definition is in another block stays unresolved.

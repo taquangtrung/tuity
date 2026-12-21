@@ -1,0 +1,29 @@
+# Benchmarks
+
+The replay benchmark (`crates/tuity-bench`) draws a deterministic generated transcript frame by frame and times one frame per scenario. It compares a baseline that rebuilds and re-wraps the whole transcript every frame, the pattern an app gets when it caches nothing, against the tuity `Transcript` widget. It wraps with tuity's own wrapping and repaints the whole screen each frame, so only the caching differs between the two paths. Both paths draw identical screens; the crate's tests check this.
+
+Benchmarks do not run in CI: shared runners are too noisy for the numbers to mean anything.
+
+## Running
+
+```sh
+cargo bench -p tuity-bench --bench replay -- --warm-up-time 1 --measurement-time 3 --noplot
+```
+
+Run on an otherwise idle machine, and compare paths within one run rather than across runs. To run one scenario, pass a filter after `--`, such as `idle_frame` or `stream_append/tuity`; ids are `<scenario>/<path>/<items>`.
+
+The scenarios, each timing one frame of a 120 x 40 terminal at 100, 1,000, and 10,000 items:
+
+- `idle_frame`: nothing changed since the last frame.
+- `stream_append`: one token appended to the last item.
+- `scroll_back`: the viewport moved up into the transcript.
+- `resize`: the width changed, so the visible items rewrap.
+
+The same package holds four more benches, each run with `--bench <name>`:
+
+- `view_form`: the view tier rebuilding, measuring, and drawing a 9-field form, and routing a key to it.
+- `list_table`: one frame of a `List` and of a `Table` lent 100,000 rows, with the cursor on the first row and on the last (`list/top`, `table/end`, and so on).
+- `markdown_stream`: one streamed token on a Markdown reply of 2, 8, and 32 KiB, rendered and wrapped at 120 columns: `whole` keeps the reply as one transcript block, `blocks` splits it with `MarkdownBlocks` and rebuilds only the blocks a token may change. `code_block` times one token on a reply that is a single fenced Rust block of 2, 8, and 32 KiB, as `plain` code and `highlighted` through a `SyntaxHighlighter`, each token changing the block's last line, and the one-time `highlighter_new`. `log_lookup` looks up the id and version of a screen of blocks at the end of a `MarkdownLog` of 100 and of 10,000 replies.
+- `view_scroll`: the view tier rebuilding and measuring a 200-field form inside a `scroll` container, and one frame of it scrolled to the top and to the end.
+
+`cargo bench -p tuity-bench --no-run` builds them all without running them.
