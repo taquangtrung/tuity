@@ -1,11 +1,11 @@
 # Getting started
 
-A tuity app is a struct the runtime hands each input to, and asks to draw. Nothing is drawn unless the app asks for a frame, so an idle app costs nothing.
+A Tuity app is a struct the runtime hands each input to, and asks to draw. Nothing is drawn unless the app asks for a frame, so an idle app costs nothing.
 
-tuity has two tiers, and an app picks one:
+Tuity has two tiers, and an app picks one:
 
 - **The low-level tier.** The app implements [`Application`], owns its widgets, and routes input to them itself. This guide starts here.
-- **The view tier.** The app implements `view`, which describes the screen as a tree built from its state, and tuity keeps the widgets. See [the view tier](view-tier.md).
+- **The view tier.** The app implements `view`, which describes the screen as a tree built from its state, and Tuity keeps the widgets. See [the view tier](view-tier.md).
 
 Both tiers share the same widgets, focus rules, and runtime.
 

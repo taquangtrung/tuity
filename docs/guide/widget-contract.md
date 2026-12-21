@@ -1,6 +1,6 @@
 # The widget contract
 
-Every tuity widget implements one trait, [`Widget`], so an app drives a transcript, a picker, and a text field the same way. The app owns its widgets; tuity keeps no tree of them.
+Every Tuity widget implements one trait, [`Widget`], so an app drives a transcript, a picker, and a text field the same way. The app owns its widgets; Tuity keeps no tree of them.
 
 ## The trait
 
@@ -167,7 +167,7 @@ Handing a widget a keymap with the same bindings again keeps a waiting key, so a
 
 ## Text editors
 
-`TextField` and `TextArea` are form fields: one line or a few, with readline and Emacs editing keys, undo, and selection. Their keys can be rebound, but they stay small on purpose. For a full editor with modes, search, syntax highlighting, and multiple cursors, use [Cherry](https://crates.io/crates/cherry) through `cherry-tuity`. Its `EditorView` is a tuity widget over a Cherry editor the app owns and lends, the same way a transcript is lent its blocks.
+`TextField` and `TextArea` are form fields: one line or a few, with readline and Emacs editing keys, undo, and selection. Their keys can be rebound, but they stay small on purpose. For a full editor with modes, search, syntax highlighting, and multiple cursors, use [Cherry](https://crates.io/crates/cherry) through `cherry-tuity`. Its `EditorView` is a Tuity widget over a Cherry editor the app owns and lends, the same way a transcript is lent its blocks.
 
 [`Widget`]: https://docs.rs/tuity/latest/tuity/ui/trait.Widget.html
 [`WidgetId`]: https://docs.rs/tuity/latest/tuity/ui/struct.WidgetId.html

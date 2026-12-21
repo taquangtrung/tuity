@@ -1,6 +1,6 @@
 # Benchmarks
 
-The replay benchmark (`crates/tuity-bench`) draws a deterministic generated transcript frame by frame and times one frame per scenario. It compares a baseline that rebuilds and re-wraps the whole transcript every frame, the pattern an app gets when it caches nothing, against the tuity `Transcript` widget. It wraps with tuity's own wrapping and repaints the whole screen each frame, so only the caching differs between the two paths. Both paths draw identical screens; the crate's tests check this.
+The replay benchmark (`crates/tuity-bench`) draws a deterministic generated transcript frame by frame and times one frame per scenario. It compares a baseline that rebuilds and re-wraps the whole transcript every frame, the pattern an app gets when it caches nothing, against the Tuity `Transcript` widget. It wraps with Tuity's own wrapping and repaints the whole screen each frame, so only the caching differs between the two paths. Both paths draw identical screens; the crate's tests check this.
 
 Benchmarks do not run in CI: shared runners are too noisy for the numbers to mean anything.
 

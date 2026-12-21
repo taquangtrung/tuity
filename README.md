@@ -1,10 +1,10 @@
-# tuity
+# Tuity
 
-tuity is a terminal UI library for Rust whose frame cost follows the visible rows and the blocks that changed, not the length of what it shows. It is built for apps that stream into a long transcript: chat clients, coding agents, log viewers.
+Tuity is a terminal UI library for Rust whose frame cost follows the visible rows and the blocks that changed, not the length of what it shows. It is built for apps that stream into a long transcript: chat clients, coding agents, log viewers.
 
 ## Why
 
-An app that streams into a long transcript should not slow down as the session grows. tuity caches each block's wrapped layout by id, version, and width, builds only the blocks in view, and draws a frame only when the app asked for one, so the cost of a frame follows the rows on screen. Median time per frame over a generated transcript at 120 x 40 cells:
+An app that streams into a long transcript should not slow down as the session grows. Tuity caches each block's wrapped layout by id, version, and width, builds only the blocks in view, and draws a frame only when the app asked for one, so the cost of a frame follows the rows on screen. Median time per frame over a generated transcript at 120 x 40 cells:
 
 | Scenario | 100 items | 1,000 items | 10,000 items |
 |----------|----------:|------------:|-------------:|

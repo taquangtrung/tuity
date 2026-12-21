@@ -1,6 +1,6 @@
 # Fullscreen versus inline
 
-A tuity app draws in one of two viewports, chosen in [`RunOptions`].
+A Tuity app draws in one of two viewports, chosen in [`RunOptions`].
 
 |                | Fullscreen             | Inline                                   |
 |----------------|------------------------|------------------------------------------|
@@ -107,7 +107,7 @@ Any other widget can commit a cached block with `frame.commit(block, gap)`, whic
 
 ### Limits
 
-- **Committed rows keep the width they were committed at.** On a resize the terminal reflows or truncates them like any other output; tuity cannot rewrap them. The live region is repainted at the new width.
+- **Committed rows keep the width they were committed at.** On a resize the terminal reflows or truncates them like any other output; Tuity cannot rewrap them. The live region is repainted at the new width.
 - **The live region is at most the terminal's height**, and at most `max_rows`. The app draws into what fits, and a transcript keeps its newest rows in view.
 - **Mouse reporting is off** by default, so the terminal's own selection and wheel scrolling work. If the app needs clicks, turn it on through `RunOptions::session`, at the cost of the terminal's selection.
 
