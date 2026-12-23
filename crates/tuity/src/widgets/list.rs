@@ -11,7 +11,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
 use crate::model::ListState;
 use crate::style::{Role, Theme};
@@ -181,6 +181,15 @@ impl List {
         self.state.cursor()
     }
 
+    /// The row at `point` of the screen, by where the list was last drawn
+    /// and how it is scrolled; `None` off the list or below its last row.
+    /// For an app that acts on the pointer itself, such as on a release.
+    pub fn row_at(&self, point: Point) -> Option<usize> {
+        let down = self.area.contains(point).then(|| point.y - self.area.y)?;
+        let row = self.state.scroll() + usize::from(down);
+        self.state.visible_rows().contains(&row).then_some(row)
+    }
+
     /// The cursor, selection, and scroll.
     pub fn state(&self) -> &ListState {
         &self.state
@@ -203,13 +212,10 @@ impl List {
         match input {
             Input::Key(key) => self.press_key(count, *key),
             Input::PointerButton(button) => {
-                let Some(point) = left_press(button, self.area) else {
+                let pressed = left_press(button, self.area).is_some();
+                let Some(row) = self.row_at(button.position).filter(|_| pressed) else {
                     return ListResponse::Ignored;
                 };
-                let row = self.state.scroll() + usize::from(point.y);
-                if row >= count {
-                    return ListResponse::Ignored;
-                }
                 // The row is in sight: moving the cursor to it must not
                 // scroll another row under the pointer.
                 match (self.multi_select, button.mods) {

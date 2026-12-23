@@ -61,6 +61,10 @@ fn handle(list: &mut List, rows: &impl ListSource, input: &Input, cx: &mut Event
 }
 ```
 
+### Acting on the pointer yourself
+
+`List` moves its cursor on a press and activates a row on a double click. For anything else, such as a menu that chooses on release, ask `list.row_at(point)` which row is there. It answers from where the list was last drawn, so the row it names is the row on screen.
+
 ### Selecting several rows
 
 With `.multi_select(true)`:
