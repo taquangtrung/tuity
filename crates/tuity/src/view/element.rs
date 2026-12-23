@@ -146,6 +146,22 @@ impl<'a, A> Element<'a, A> {
         self
     }
 
+    /// Sets the fewest cells it takes along the axis it is stacked on, while
+    /// its siblings fit.
+    #[must_use]
+    pub fn min(mut self, min: u16) -> Self {
+        self.style.min = min;
+        self
+    }
+
+    /// Sets how long it holds its cells when its siblings do not all fit: the
+    /// lowest give theirs up first, and an element starts at 0.
+    #[must_use]
+    pub fn keep(mut self, keep: u8) -> Self {
+        self.style.keep = keep;
+        self
+    }
+
     /// Sets the space between its edges and what it holds.
     #[must_use]
     pub fn padding(mut self, padding: Edges) -> Self {

@@ -73,6 +73,11 @@ A `column` stacks its children and a `row` places them side by side, with `.gap(
 - `Flex(weight)` shares what is left among the flexible children by weight.
 - `Percent(p)` is a share of the container.
 
+Two more settings say what happens when room is short:
+
+- `.min(cells)` is the fewest cells an element takes along the axis it is stacked on, while its siblings fit.
+- `.keep(rank)` decides who gives up cells when the elements do not fit: the lowest rank first, down to nothing. Every element starts at 0, and with equal ranks the last ones are cut at the container's edge.
+
 `.bordered(title)` draws a border around an element with the title in its top edge. `.autofocus()` gives a control the keyboard whenever nothing has it.
 
 ## Scrolling

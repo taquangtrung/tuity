@@ -27,6 +27,13 @@
 //! the area unless it has a fixed or percent size. Children are placed in
 //! order with `gap` cells between them; what does not fit is cut at the
 //! area's edge, never overlapped.
+//!
+//! A child with a minimum takes at least that many cells along the axis, the
+//! flexible children sharing what is left. When the children do not fit and
+//! were given different keep ranks, the lowest ranked give up their cells
+//! first, down to none, the last placed first among equals.
+
+use std::cmp::Reverse;
 
 use crate::geometry::{Portion, Rect, percent_of, share};
 
@@ -87,6 +94,12 @@ pub struct LayoutStyle {
     pub gap: u16,
     /// Its height.
     pub height: Extent,
+    /// How long it holds its cells when its siblings do not all fit: the
+    /// lowest give theirs up first. All equal, the area's edge cuts the last.
+    pub keep: u8,
+    /// The fewest cells it takes along the axis it is stacked on, while its
+    /// siblings fit.
+    pub min: u16,
     /// Space between its edges and what it holds.
     pub padding: Edges,
     /// Its width.
@@ -152,6 +165,40 @@ impl Edges {
 }
 
 // ========================================================================
+// LayoutStyle Implementations
+// ========================================================================
+
+impl LayoutStyle {
+    /// The style with its height set.
+    #[must_use]
+    pub const fn height(mut self, height: Extent) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// The style with its keep rank set.
+    #[must_use]
+    pub const fn keep(mut self, keep: u8) -> Self {
+        self.keep = keep;
+        self
+    }
+
+    /// The style with its minimum set.
+    #[must_use]
+    pub const fn min(mut self, min: u16) -> Self {
+        self.min = min;
+        self
+    }
+
+    /// The style with its width set.
+    #[must_use]
+    pub const fn width(mut self, width: Extent) -> Self {
+        self.width = width;
+        self
+    }
+}
+
+// ========================================================================
 // Measure Implementations
 // ========================================================================
 
@@ -213,10 +260,11 @@ pub fn content_rows(
                 .enumerate()
                 .map(|(index, style)| {
                     let across = cross_size(axis, width, style);
-                    match style.height {
+                    let rows = match style.height {
                         Extent::Cells(cells) => usize::from(cells),
                         _ => measure.rows(index, across),
-                    }
+                    };
+                    rows.max(usize::from(style.min))
                 })
                 .sum();
             rows + gaps
@@ -247,7 +295,7 @@ fn main_sizes(
     children: &[LayoutStyle],
     measure: &impl Measure,
 ) -> Vec<u16> {
-    let portions: Vec<Portion> = children
+    let mut portions: Vec<Portion> = children
         .iter()
         .enumerate()
         .map(|(index, style)| {
@@ -273,7 +321,34 @@ fn main_sizes(
         })
         .collect();
     let count = u16::try_from(children.len().saturating_sub(1)).unwrap_or(u16::MAX);
-    share(main, gap.saturating_mul(count), &portions)
+    let gaps = gap.saturating_mul(count);
+    let mut sizes = share(main, gaps, &portions);
+    // Fixing a child at its minimum leaves the flexible ones less to share,
+    // which can take another below its own, so this repeats until none is.
+    while let Some(index) = (0..children.len()).find(|&index| sizes[index] < children[index].min) {
+        portions[index] = Portion::Cells(children[index].min);
+        sizes = share(main, gaps, &portions);
+    }
+    yield_cells(&mut sizes, main.saturating_sub(gaps), children);
+    sizes
+}
+
+/// Takes what `sizes` run past `room` from the children of the lowest keep
+/// rank first, the last placed first among equals. Children all of one rank
+/// are left for the area's edge to cut.
+fn yield_cells(sizes: &mut [u16], room: u16, children: &[LayoutStyle]) {
+    if children.windows(2).all(|pair| pair[0].keep == pair[1].keep) {
+        return;
+    }
+    let total: u32 = sizes.iter().map(|&size| u32::from(size)).sum();
+    let mut excess = total.saturating_sub(u32::from(room));
+    let mut order: Vec<usize> = (0..children.len()).collect();
+    order.sort_by_key(|&index| (children[index].keep, Reverse(index)));
+    for index in order {
+        let kept = u32::from(sizes[index]).saturating_sub(excess);
+        excess -= u32::from(sizes[index]) - kept;
+        sizes[index] = u16::try_from(kept).unwrap_or(u16::MAX);
+    }
 }
 
 /// A child's size across `axis`, in an area `cross` wide that way.
@@ -415,6 +490,47 @@ mod tests {
             rects[2].y >= rects[1].bottom(),
             "never drawn over the others"
         );
+    }
+
+    /// The heights of `children` stacked in a column `height` rows tall.
+    fn heights(height: u16, children: &[LayoutStyle]) -> Vec<u16> {
+        let area = Rect::new(0, 0, 5, height);
+        let rects = place(Axis::Column, area, 0, children, &by_index);
+        rects.iter().map(|rect| rect.height).collect()
+    }
+
+    #[test]
+    fn test_flex_children_share_what_a_minimum_leaves_and_still_sum_exactly() {
+        let flex = tall(Extent::Flex(1));
+        assert_eq!(heights(10, &[flex.min(8), flex]), [8, 2]);
+        // Fixing the first at 7 takes the second below its own minimum.
+        assert_eq!(heights(12, &[flex.min(7), flex.min(3), flex]), [7, 3, 2]);
+        assert_eq!(heights(10, &[flex.min(2), flex]), [5, 5], "already met");
+    }
+
+    #[test]
+    fn test_children_that_do_not_fit_give_up_cells_lowest_keep_first() {
+        // A chat screen: messages, a progress line, an input box, a status bar.
+        let screen = [
+            tall(Extent::Flex(1)).min(1).keep(1),
+            tall(Extent::Cells(1)),
+            tall(Extent::Cells(3)).keep(2),
+            tall(Extent::Cells(2)).keep(3),
+        ];
+        assert_eq!(heights(10, &screen), [4, 1, 3, 2]);
+        assert_eq!(heights(6, &screen), [1, 0, 3, 2], "the progress line goes");
+        assert_eq!(heights(4, &screen), [0, 0, 2, 2], "then the messages");
+        assert_eq!(heights(1, &screen), [0, 0, 0, 1], "the status bar is last");
+    }
+
+    #[test]
+    fn test_equal_keep_ranks_give_up_the_last_placed_first() {
+        let children = [
+            tall(Extent::Cells(3)),
+            tall(Extent::Cells(3)),
+            tall(Extent::Cells(3)).keep(1),
+        ];
+        assert_eq!(heights(7, &children), [3, 1, 3]);
     }
 
     #[test]

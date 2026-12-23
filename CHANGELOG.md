@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add `min` and `keep` to elements and `LayoutStyle`, to choose what gives way when room is short.
+
 ## [0.0.1] - 2026-12-22
 
 - Add the `Widget` contract, the focus tree, popups, and the event loop (`run`, `Driver`).
