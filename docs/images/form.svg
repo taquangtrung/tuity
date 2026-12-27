@@ -360,8 +360,8 @@
 <rect x="571" y="228" width="1" height="19" fill="#928374"/>
 <rect x="823" y="228" width="1" height="19" fill="#928374"/>
 <rect x="256" y="247" width="1" height="19" fill="#928374"/>
-<text x="270" y="261" textLength="99" fill="#928374">[ Discard ]</text>
-<text x="387" y="261" textLength="72" fill="#928374">[ Keep ]</text>
+<text x="270" y="261" textLength="99" fill="#fabd2f" font-weight="bold">[ Discard ]</text>
+<text x="387" y="261" textLength="72" fill="#fabd2f" font-weight="bold">[ Keep ]</text>
 <rect x="571" y="247" width="1" height="19" fill="#928374"/>
 <rect x="576" y="256" width="9" height="1" fill="#928374"/>
 <rect x="585" y="256" width="9" height="1" fill="#928374"/>
@@ -434,8 +434,8 @@
 <rect x="558" y="294" width="9" height="1" fill="#928374"/>
 <rect x="567" y="294" width="5" height="1" fill="#928374"/>
 <rect x="571" y="285" width="1" height="10" fill="#928374"/>
-<text x="0" y="318" textLength="99" fill="#928374">[ Sign up ]</text>
-<text x="117" y="318" textLength="90" fill="#928374">[ Cancel ]</text>
+<text x="0" y="318" textLength="99" fill="#fabd2f" font-weight="bold">[ Sign up ]</text>
+<text x="117" y="318" textLength="90" fill="#fabd2f" font-weight="bold">[ Cancel ]</text>
 <text x="0" y="489" textLength="198" fill="#a89984">F1 to F5 turn the page</text>
 <text x="765" y="489" textLength="63" fill="#fabd2f" font-weight="bold">gruvbox</text>
 </g>

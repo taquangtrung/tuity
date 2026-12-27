@@ -1,5 +1,6 @@
 //! Every page of widgets shown in the README, each in a theme of its own.
-//! F1 to F5 turn the pages, Tab moves the keyboard, and Ctrl+C quits. Run
+//! F1 to F5 turn the pages, Tab moves the keyboard, `m` opens a menu, and
+//! Ctrl+C quits. Run
 //! with `cargo run --example gallery --features testing,syntax`, or add
 //! `-- docs/images` to write the README's pictures instead.
 
@@ -8,24 +9,26 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
-use tuity::geometry::Size;
+use tuity::geometry::{Point, Rect, Size};
 use tuity::image::Image;
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::runtime::RunOptions;
 use tuity::style::{Color, Rgb, Role, Theme};
 use tuity::testing::{TreeWindow, render_svg};
 use tuity::text::{DiffOptions, Line, SyntaxHighlighter, render_diff_highlighted};
-use tuity::ui::EventCx;
+use tuity::ui::{EventCx, Frame, Widget, WidgetId};
 use tuity::view::controls::{
     bar_chart, button, checkbox, list, picker, picture, progress, rule, select, sparkline,
     splitter, status_line, table, tabs, text_area, text_field, toasts, transcript, tree,
 };
 use tuity::view::layout::{Edges, Extent};
-use tuity::view::{App, Element, column, layer, row, run_app, scroll, text};
+use tuity::view::{App, Calls, Control, Element, column, layer, row, run_app, scroll, text};
 use tuity::widgets::{
-    Bar, Column, ColumnWidth, ListSource, MarkdownLog, Panes, PickerSource, Segment, Suggestion,
-    TableSource, Toast, Toasts, TreeSource, Trigger,
+    Bar, Column, ColumnWidth, ContextMenu, ListSource, MarkdownLog, MenuItem, MenuResponse, Panes,
+    PickerSource, Segment, Spinner, Suggestion, TableSource, Toast, Toasts, TreeSource, Trigger,
 };
 
 // ========================================================================
@@ -46,7 +49,7 @@ const PAGES: [Page; 5] = [
     },
     Page {
         file: "browse.svg",
-        keys: &["<right>", "<down>", "<down>", "<right>", "<down>"],
+        keys: &["<right>", "<down>", "<down>", "<right>", "<down>", "m"],
         theme: "catppuccin",
         title: "Browse",
     },
@@ -173,6 +176,9 @@ const SIDE: u32 = 96;
 /// The values of the sparkline.
 const SAMPLES: usize = 120;
 
+/// The cell the menu opens below.
+const MENU_ANCHOR: Point = Point::new(14, 8);
+
 /// The size of the dialog.
 const DIALOG: Size = Size::new(36, 7);
 
@@ -208,6 +214,8 @@ struct Gallery {
     image: Image,
     /// The chat's replies.
     log: MarkdownLog,
+    /// Whether the menu is open.
+    menu: bool,
     /// What the field holds.
     name: String,
     /// The notices of the chat.
@@ -226,6 +234,12 @@ struct Gallery {
 
 /// The items of the tree, the table, the list, and the picker.
 struct Items;
+
+/// The context menu as a control: the view tier has none of its own.
+struct Menu;
+
+/// The spinner as a control.
+struct Turning;
 
 // ========================================================================
 // Gallery Implementations
@@ -265,6 +279,7 @@ impl Gallery {
             highlighter,
             image: sphere(),
             log,
+            menu: false,
             name: "Ada".into(),
             notices,
             page,
@@ -300,7 +315,7 @@ impl Gallery {
         });
         let jobs: Element<'_, Self> = table(&Items, &self.columns).separators(true).into();
         let commands: Element<'_, Self> = list(&Items).into();
-        row([
+        let panes = row([
             files
                 .id("files")
                 .autofocus()
@@ -314,6 +329,12 @@ impl Gallery {
             .width(Extent::Flex(1)),
         ])
         .gap(1)
+        .height(Extent::Flex(1));
+        let mut parts = vec![panes.id("panes")];
+        if self.menu {
+            parts.push(Element::control(Menu).id("menu"));
+        }
+        column(parts)
     }
 
     /// Fields, choices, buttons, a picker, and a dialog above them.
@@ -329,13 +350,21 @@ impl Gallery {
             Element::from(secret).bordered("Password"),
             Element::from(region).bordered("Region"),
             news.into(),
-            row([button("Sign up").into(), button("Cancel").into()]).gap(2),
+            row([
+                button("Sign up").on_press(|_| {}).into(),
+                button("Cancel").on_press(|_| {}).into(),
+            ])
+            .gap(2),
         ])
         .gap(1);
         let commands: Element<'_, Self> = picker(&Items).into();
         let dialog = column([
             text(Line::raw("Throw the draft away?")),
-            row([button("Discard").into(), button("Keep").into()]).gap(2),
+            row([
+                button("Discard").on_press(|_| {}).into(),
+                button("Keep").on_press(|_| {}).into(),
+            ])
+            .gap(2),
         ])
         .gap(1)
         .padding(Edges::all(1))
@@ -363,7 +392,13 @@ impl Gallery {
             row([
                 column([
                     bars.bordered("Languages"),
-                    column([known, done]).gap(1).bordered("Progress"),
+                    column([
+                        known,
+                        done,
+                        row([Element::control(Turning), text(Line::raw("Fetching"))]),
+                    ])
+                    .gap(1)
+                    .bordered("Progress"),
                 ])
                 .width(Extent::Flex(1)),
                 image.bordered("Picture").width(Extent::Cells(36)),
@@ -414,6 +449,7 @@ impl App for Gallery {
             KeyCode::F(number) if (1..=PAGES.len()).contains(&usize::from(number)) => {
                 self.page = usize::from(number) - 1;
             }
+            KeyCode::Char('m') => self.menu = self.page == 1,
             KeyCode::Char('c') if key.mods == Mods::CTRL => cx.quit(),
             _ => return false,
         }
@@ -488,6 +524,88 @@ impl TreeSource for Items {
 
     fn version(&self) -> u64 {
         0
+    }
+}
+
+// ========================================================================
+// Menu Implementations
+// ========================================================================
+
+impl Control<Gallery> for Menu {
+    type Widget = ContextMenu;
+
+    fn create(&self, id: WidgetId) -> ContextMenu {
+        let items = vec![
+            MenuItem::new("Open").hint("RET"),
+            MenuItem::new("Rename").hint("r"),
+            MenuItem::new("Paste").enabled(false),
+            MenuItem::new("Delete").hint("d"),
+        ];
+        ContextMenu::new(id, MENU_ANCHOR, items)
+    }
+
+    fn handle(
+        &self,
+        widget: &mut ContextMenu,
+        input: &Input,
+        cx: &mut EventCx<'_>,
+        calls: &mut Calls<Gallery>,
+    ) -> bool {
+        match widget.handle(input, cx) {
+            MenuResponse::Ignored => return false,
+            MenuResponse::Chosen(_) | MenuResponse::Dismissed => {
+                calls.push(|app: &mut Gallery| app.menu = false);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn draw(&self, widget: &mut ContextMenu, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+        widget.draw(frame, area, theme);
+    }
+
+    /// It is drawn over the page, so it takes no row of it.
+    fn measure(&self, _widget: &ContextMenu, _width: u16, _theme: &Theme) -> usize {
+        0
+    }
+}
+
+// ========================================================================
+// Turning Implementations
+// ========================================================================
+
+impl Control<Gallery> for Turning {
+    type Widget = Spinner;
+
+    fn create(&self, id: WidgetId) -> Spinner {
+        Spinner::new(id)
+    }
+
+    fn handle(
+        &self,
+        _widget: &mut Spinner,
+        _input: &Input,
+        _cx: &mut EventCx<'_>,
+        _calls: &mut Calls<Gallery>,
+    ) -> bool {
+        false
+    }
+
+    fn draw(&self, widget: &mut Spinner, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+        widget.draw(frame, area, theme);
+    }
+
+    fn measure(&self, widget: &Spinner, width: u16, theme: &Theme) -> usize {
+        widget.measure(width, theme)
+    }
+
+    fn natural_width(&self, _widget: &Spinner, _theme: &Theme) -> Option<u16> {
+        Some(2)
+    }
+
+    fn about_to_wait(&self, widget: &mut Spinner, cx: &mut EventCx<'_>) -> Option<Instant> {
+        widget.about_to_wait(cx)
     }
 }
 

@@ -23,15 +23,15 @@ A streamed Markdown reply, an editor with suggestions, and a notice, in `nord`:
 
 ![A chat showing a Markdown reply with highlighted code and a table, above an editor offering commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/chat.svg)
 
-A tree, a line to drag, a table, a rule, and a list, in `catppuccin`:
+A tree, a context menu, a line to drag, a table, a rule, and a list, in `catppuccin`:
 
-![A file tree beside a table of jobs and a list of commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/browse.svg)
+![A file tree with an open menu beside a table of jobs and a list of commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/browse.svg)
 
 Fields, a select, a checkbox, buttons, a picker, and a dialog, in `gruvbox`:
 
 ![A sign-up form beside a command picker, with a dialog above them](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/form.svg)
 
-A sparkline, bars, progress, and an image drawn as cells, in `dracula`:
+A sparkline, bars, progress, a spinner, and an image drawn as cells, in `dracula`:
 
 ![A load chart above bars, progress bars, and a picture of a ball](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/charts.svg)
 

@@ -77,12 +77,33 @@
 <rect x="580" y="152" width="1" height="19" fill="#7f849c"/>
 <rect x="661" y="152" width="1" height="19" fill="#7f849c"/>
 <text x="666" y="166" textLength="162" fill="#cdd6f4">main              </text>
-<text x="18" y="185" textLength="207" fill="#cdd6f4">Cargo.toml             </text>
-<rect x="229" y="171" width="1" height="19" fill="#7f849c"/>
-<text x="18" y="204" textLength="207" fill="#cdd6f4">LICENSE                </text>
-<rect x="229" y="190" width="1" height="19" fill="#7f849c"/>
-<text x="18" y="223" textLength="207" fill="#cdd6f4">README.md              </text>
-<rect x="229" y="209" width="1" height="19" fill="#7f849c"/>
+<text x="18" y="185" textLength="108" fill="#cdd6f4">Cargo.toml  </text>
+<rect x="130" y="180" width="5" height="1" fill="#7f849c"/>
+<rect x="130" y="180" width="1" height="10" fill="#7f849c"/>
+<rect x="135" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="144" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="153" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="162" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="171" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="180" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="189" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="198" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="207" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="216" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="225" y="180" width="9" height="1" fill="#7f849c"/>
+<rect x="234" y="180" width="5" height="1" fill="#7f849c"/>
+<rect x="238" y="180" width="1" height="10" fill="#7f849c"/>
+<rect x="135" y="190" width="99" height="19" fill="#45475a"/>
+<text x="18" y="204" textLength="108" fill="#cdd6f4">LICENSE     </text>
+<rect x="130" y="190" width="1" height="19" fill="#7f849c"/>
+<text x="135" y="204" textLength="63" fill="#cdd6f4"> Open  </text>
+<text x="198" y="204" textLength="27" fill="#9399b2">RET</text>
+<rect x="238" y="190" width="1" height="19" fill="#7f849c"/>
+<text x="18" y="223" textLength="108" fill="#cdd6f4">README.md   </text>
+<rect x="130" y="209" width="1" height="19" fill="#7f849c"/>
+<text x="135" y="223" textLength="81" fill="#cdd6f4"> Rename  </text>
+<text x="216" y="223" textLength="9" fill="#9399b2">r</text>
+<rect x="238" y="209" width="1" height="19" fill="#7f849c"/>
 <rect x="243" y="218" width="9" height="1" fill="#7f849c"/>
 <rect x="252" y="218" width="9" height="1" fill="#7f849c"/>
 <text x="270" y="223" textLength="72" fill="#cdd6f4">Commands</text>
@@ -140,12 +161,31 @@
 <rect x="810" y="218" width="9" height="1" fill="#7f849c"/>
 <rect x="819" y="218" width="9" height="1" fill="#7f849c"/>
 <rect x="243" y="228" width="585" height="19" fill="#45475a"/>
-<rect x="229" y="228" width="1" height="19" fill="#7f849c"/>
+<rect x="130" y="228" width="1" height="19" fill="#7f849c"/>
+<text x="144" y="242" textLength="45" fill="#7f849c">Paste</text>
+<rect x="238" y="228" width="1" height="19" fill="#7f849c"/>
 <text x="243" y="242" textLength="585" fill="#cdd6f4">Open file                                                        </text>
-<rect x="229" y="247" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="261" textLength="594" fill="#cdd6f4"> Open recent                                                      </text>
-<rect x="229" y="266" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="280" textLength="594" fill="#cdd6f4"> Close tab                                                        </text>
+<rect x="130" y="247" width="1" height="19" fill="#7f849c"/>
+<text x="135" y="261" textLength="81" fill="#cdd6f4"> Delete  </text>
+<text x="216" y="261" textLength="9" fill="#9399b2">d</text>
+<rect x="238" y="247" width="1" height="19" fill="#7f849c"/>
+<text x="243" y="261" textLength="585" fill="#cdd6f4">Open recent                                                      </text>
+<rect x="130" y="275" width="5" height="1" fill="#7f849c"/>
+<rect x="130" y="266" width="1" height="10" fill="#7f849c"/>
+<rect x="135" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="144" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="153" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="162" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="171" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="180" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="189" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="198" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="207" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="216" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="225" y="275" width="9" height="1" fill="#7f849c"/>
+<rect x="234" y="275" width="5" height="1" fill="#7f849c"/>
+<rect x="238" y="266" width="1" height="10" fill="#7f849c"/>
+<text x="243" y="280" textLength="585" fill="#cdd6f4">Close tab                                                        </text>
 <rect x="229" y="285" width="1" height="19" fill="#7f849c"/>
 <text x="234" y="299" textLength="594" fill="#cdd6f4"> Split pane                                                       </text>
 <rect x="229" y="304" width="1" height="19" fill="#7f849c"/>
