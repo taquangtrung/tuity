@@ -36,6 +36,9 @@ pub struct Text {
 /// One line of styled text, with no newline in it.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Line {
+    /// The style of the cells after its text, to the right edge of each row
+    /// it wraps to, or `None` to leave them as they are. Never copied.
+    pub fill: Option<Style>,
     /// The spans, left first.
     pub spans: Vec<Span>,
     /// The style under every span, patched by each span's own.
@@ -61,6 +64,7 @@ impl Line {
     /// The line of `spans`, with no style of its own.
     pub fn new(spans: Vec<Span>) -> Self {
         Self {
+            fill: None,
             spans,
             style: Style::new(),
         }
@@ -81,6 +85,14 @@ impl Line {
     #[must_use]
     pub fn with_style(mut self, style: Style) -> Self {
         self.style = style;
+        self
+    }
+
+    /// This line with the rest of each row it takes painted in `style`; with
+    /// the same style under its text, it is a band from edge to edge.
+    #[must_use]
+    pub fn with_fill(mut self, style: Style) -> Self {
+        self.fill = Some(style);
         self
     }
 

@@ -10,6 +10,7 @@
 - Add `ScreenSelection`, and `App::screen_selection`, to select and copy text off the screen.
 - Add `EventCx::last_frame`, the cells on screen while an input is handled.
 - Add `Driver::push`, to queue an effect from outside a handler.
+- Add `Line::with_fill`, to paint a line's rows to the right edge.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 
 ## [0.0.1] - 2026-12-22

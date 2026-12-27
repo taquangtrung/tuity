@@ -138,6 +138,10 @@ impl<'a> Frame<'a> {
                 let style = span_style(&mut buffer, self.link_style, line_style, span);
                 x += buffer.set_str(rest, piece, style);
             }
+            if let Some(fill) = row_line(block, usize::from(y)).and_then(|line| line.fill) {
+                let rest = Rect::new(x, y, area.right().saturating_sub(x), 1);
+                buffer.fill(rest, Cell::styled(' ', fill));
+            }
         }
         scrollback.push(buffer);
         true
@@ -218,6 +222,7 @@ impl<'a> Frame<'a> {
             let style = span_style(self.base, self.link_style, line.style, span);
             x += self.draw_str(rest, &span.content, style);
         }
+        self.fill_rest(area, x, line);
         x - area.x
     }
 
@@ -238,6 +243,9 @@ impl<'a> Frame<'a> {
             let rest = Rect::new(x, area.y, area.right().saturating_sub(x), 1);
             let style = span_style(self.base, self.link_style, line_style, span);
             x += self.draw_str(rest, piece, style);
+        }
+        if let Some(line) = row_line(block, row) {
+            self.fill_rest(area, x, line);
         }
         x - area.x
     }
@@ -364,6 +372,19 @@ impl<'a> Frame<'a> {
         self.overlay.composite(self.base);
     }
 
+    /// Paints the top row of `area` from column `x` on when `line` asks.
+    fn fill_rest(&mut self, area: Rect, x: u16, line: &Line) {
+        if let Some(fill) = line.fill {
+            let rest = Rect::new(
+                x,
+                area.y,
+                area.right().saturating_sub(x),
+                area.height.min(1),
+            );
+            self.fill(rest, fill);
+        }
+    }
+
     /// The scrolled view drawing is in now, for the focus tree.
     fn window(&self) -> ScrollWindow {
         ScrollWindow {
@@ -480,6 +501,11 @@ fn span_style(links: &mut CellBuffer, link_style: Style, line_style: Style, span
         None => line_style,
     };
     base.patch(span.style)
+}
+
+/// The line visual row `row` of `block` is cut from; none past its end.
+fn row_line(block: &CachedBlock, row: usize) -> Option<&Line> {
+    block.text.lines.get(block.layout.rows().get(row)?.line)
 }
 
 /// The pieces of text visual row `row` of `block` draws, left to right,
@@ -765,5 +791,38 @@ mod tests {
         assert_eq!(buffer.row_text(1).trim_end(), "row 40");
         assert_eq!(buffer.row_text(5).trim_end(), "row 44");
         assert_eq!(buffer.row_text(6).trim_end(), "");
+    }
+
+    #[test]
+    fn test_filled_line_reaches_the_right_edge_on_every_row_and_in_scrollback() {
+        let band = Style::new().bg(Color::Indexed(22));
+        let filled = Line::styled("ab cde", band).with_fill(band);
+        let text = Text::new(vec![
+            filled,
+            Line::default().with_fill(band),
+            Line::raw("x"),
+        ]);
+        let block = CachedBlock {
+            layout: wrap(&text, 5, WrapMode::Word),
+            text,
+        };
+        let mut scrollback = Vec::new();
+        let mut base = CellBuffer::new(Size::new(6, 5));
+        let mut overlay = Overlay::new();
+        let mut focus = FocusTree::new();
+        let mut frame = Frame::new(&mut base, &mut overlay, &mut focus, Instant::now())
+            .with_scrollback(Some(&mut scrollback));
+        frame.commit(&block, 0);
+        frame.draw_layout(Rect::new(0, 0, 5, 5), &block, 0);
+        frame.finish();
+        let banded = |buffer: &CellBuffer, y: u16| -> usize {
+            let cells = buffer.row(y).iter();
+            cells.filter(|cell| cell.style.bg == band.bg).count()
+        };
+        let drawn: Vec<usize> = (0..4).map(|y| banded(&base, y)).collect();
+        assert_eq!(drawn, [5, 5, 5, 0], "to the area's edge, not the screen's");
+        let committed: Vec<usize> = (0..4).map(|y| banded(&scrollback[0], y)).collect();
+        assert_eq!(committed, [6, 6, 6, 0]);
+        assert_eq!(base.row_text(1).trim_end(), "cde");
     }
 }
