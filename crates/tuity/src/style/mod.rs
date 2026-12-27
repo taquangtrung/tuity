@@ -221,6 +221,15 @@ impl BitOrAssign for Attributes {
 // ========================================================================
 
 impl Color {
+    /// The colour as xterm draws it; `None` for the terminal's own.
+    pub fn to_rgb(self) -> Option<Rgb> {
+        match self {
+            Self::Default => None,
+            Self::Indexed(index) => Some(indexed_rgb(index)),
+            Self::Rgb(rgb) => Some(rgb),
+        }
+    }
+
     /// The nearest colour a terminal of `depth` can show: an RGB colour
     /// becomes the nearest palette entry, a palette entry past 15 the
     /// nearest named colour. Colours the depth can show are kept.

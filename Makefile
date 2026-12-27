@@ -1,7 +1,7 @@
 # Day-to-day targets, the same gate CI runs (.github/workflows/ci.yml):
 # `make ci` runs all of it locally. `make pre-publish` and `make publish`
 # release the `tuity` crate.
-.PHONY: build test lint fmt check doc examples features msrv ci publish-checks pre-publish publish clean
+.PHONY: build test lint fmt check doc examples gallery features msrv ci publish-checks pre-publish publish clean
 
 # The features CI builds with: `testing` for the headless windows,
 # `event-stream` for the async input stream, and `syntax` for the Markdown
@@ -35,6 +35,10 @@ doc:
 
 examples:
 	cargo build -p tuity --examples --features testing,syntax
+
+# Draws the README's pictures again.
+gallery:
+	cargo run -p tuity --example gallery --features testing,syntax -- docs/images
 
 # The crate with fewer features than CI's: none, and Markdown without
 # highlighting, so code a feature leaves in or out still compiles.

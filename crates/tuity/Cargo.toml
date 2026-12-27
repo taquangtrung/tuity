@@ -63,6 +63,10 @@ name = "files"
 test = true
 
 [[example]]
+name = "gallery"
+required-features = ["testing", "syntax"]
+
+[[example]]
 name = "hyperlinks"
 test = true
 

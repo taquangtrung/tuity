@@ -3,8 +3,9 @@
 //! test sends keys by notation, clicks, drags, and advances time, then
 //! reads back each cell; [`TreeWindow`] does the same for a view app,
 //! finding controls by the text they show; [`draw_widget`] draws one
-//! widget alone.
+//! widget alone, and [`render_svg`] makes a picture of a frame.
 
+mod svg;
 mod tree;
 
 use std::mem;
@@ -21,6 +22,7 @@ use crate::input::{ButtonInput, Input, PointerButton, PointerMove, WheelInput};
 use crate::runtime::{Clock, Driver};
 use crate::ui::{Application, Effect, FocusTree, Frame, Overlay, Widget};
 
+pub use svg::render_svg;
 pub use tree::TreeWindow;
 
 // ========================================================================

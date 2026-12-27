@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 514" width="848" height="514">
+<rect width="848" height="514" rx="8" fill="#fdf6e3"/>
+<g transform="translate(10 10)" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" xml:space="preserve" shape-rendering="crispEdges">
+<text x="0" y="14" textLength="54" fill="#748181"> Chat </text>
+<rect x="58" y="0" width="1" height="19" fill="#748181"/>
+<text x="63" y="14" textLength="72" fill="#748181"> Browse </text>
+<rect x="139" y="0" width="1" height="19" fill="#748181"/>
+<text x="144" y="14" textLength="54" fill="#748181"> Form </text>
+<rect x="202" y="0" width="1" height="19" fill="#748181"/>
+<text x="207" y="14" textLength="72" fill="#748181"> Charts </text>
+<rect x="283" y="0" width="1" height="19" fill="#748181"/>
+<text x="288" y="14" textLength="54" fill="#2180c2" font-weight="bold"> Diff </text>
+<text x="0" y="52" textLength="162" fill="#748181">--- a/src/greet.rs</text>
+<text x="0" y="71" textLength="162" fill="#748181">+++ b/src/greet.rs</text>
+<text x="0" y="90" textLength="144" fill="#24897f">@@ -1,9 +1,12 @@</text>
+<text x="9" y="109" textLength="27" fill="#738300">use</text>
+<text x="36" y="109" textLength="792" fill="#586e75"> std::env;                                                                              </text>
+<rect x="0" y="133" width="828" height="19" fill="#fbdccb"/>
+<text x="0" y="147" textLength="9" fill="#dc322f">-</text>
+<text x="9" y="147" textLength="189" fill="#748181" font-style="italic">/// Greets the world.</text>
+<rect x="0" y="152" width="828" height="19" fill="#fbdccb"/>
+<text x="0" y="166" textLength="9" fill="#dc322f">-</text>
+<text x="9" y="166" textLength="18" fill="#738300">fn</text>
+<text x="36" y="166" textLength="45" fill="#2180c2">greet</text>
+<text x="81" y="166" textLength="72" fill="#586e75">(name: &amp;</text>
+<text x="153" y="166" textLength="27" fill="#a57c00">str</text>
+<text x="180" y="166" textLength="45" fill="#586e75">) -&gt; </text>
+<text x="225" y="166" textLength="54" fill="#a57c00">String</text>
+<text x="279" y="166" textLength="549" fill="#586e75"> {                                                           </text>
+<rect x="0" y="171" width="828" height="19" fill="#fbdccb"/>
+<text x="0" y="185" textLength="9" fill="#dc322f">-</text>
+<text x="45" y="185" textLength="63" fill="#2180c2">format!</text>
+<text x="108" y="185" textLength="9" fill="#586e75">(</text>
+<text x="117" y="185" textLength="135" fill="#24897f">"Hello, {name}"</text>
+<text x="252" y="185" textLength="576" fill="#586e75">)                                                               </text>
+<rect x="0" y="190" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="204" textLength="9" fill="#738300">+</text>
+<text x="9" y="204" textLength="531" fill="#748181" font-style="italic">/// Greets whoever is asked for, politely when it is early.</text>
+<rect x="0" y="209" width="180" height="19" fill="#e6ebc4"/>
+<rect x="180" y="209" width="99" height="19" fill="#d0db94"/>
+<rect x="279" y="209" width="549" height="19" fill="#e6ebc4"/>
+<text x="0" y="223" textLength="27" fill="#738300">+fn</text>
+<text x="36" y="223" textLength="45" fill="#2180c2">greet</text>
+<text x="81" y="223" textLength="72" fill="#586e75">(name: &amp;</text>
+<text x="153" y="223" textLength="27" fill="#a57c00">str</text>
+<text x="180" y="223" textLength="72" fill="#586e75" font-weight="bold">, hour: </text>
+<text x="252" y="223" textLength="27" fill="#a57c00" font-weight="bold">u32</text>
+<text x="279" y="223" textLength="45" fill="#586e75">) -&gt; </text>
+<text x="324" y="223" textLength="54" fill="#a57c00">String</text>
+<text x="378" y="223" textLength="450" fill="#586e75"> {                                                </text>
+<rect x="0" y="228" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="242" textLength="9" fill="#738300">+</text>
+<text x="45" y="242" textLength="45" fill="#738300">match</text>
+<text x="90" y="242" textLength="738" fill="#586e75"> hour {                                                                           </text>
+<rect x="0" y="247" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="261" textLength="9" fill="#738300">+</text>
+<text x="81" y="261" textLength="9" fill="#cb4b16">0</text>
+<text x="90" y="261" textLength="18" fill="#586e75">..</text>
+<text x="108" y="261" textLength="18" fill="#cb4b16">12</text>
+<text x="126" y="261" textLength="36" fill="#586e75"> =&gt; </text>
+<text x="162" y="261" textLength="63" fill="#2180c2">format!</text>
+<text x="225" y="261" textLength="9" fill="#586e75">(</text>
+<text x="234" y="261" textLength="198" fill="#24897f">"Good morning, {name}"</text>
+<text x="432" y="261" textLength="396" fill="#586e75">),                                          </text>
+<rect x="0" y="266" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="280" textLength="9" fill="#738300">+</text>
+<text x="9" y="280" textLength="117" fill="#586e75">        _ =&gt; </text>
+<text x="126" y="280" textLength="63" fill="#2180c2">format!</text>
+<text x="189" y="280" textLength="9" fill="#586e75">(</text>
+<text x="198" y="280" textLength="135" fill="#24897f">"Hello, {name}"</text>
+<text x="333" y="280" textLength="495" fill="#586e75">),                                                     </text>
+<rect x="0" y="285" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="299" textLength="9" fill="#738300">+</text>
+<text x="9" y="299" textLength="819" fill="#586e75">    }                                                                                      </text>
+<text x="0" y="318" textLength="828" fill="#586e75"> }                                                                                          </text>
+<text x="9" y="356" textLength="18" fill="#738300">fn</text>
+<text x="36" y="356" textLength="36" fill="#2180c2">main</text>
+<text x="72" y="356" textLength="756" fill="#586e75">() {                                                                                </text>
+<rect x="0" y="361" width="828" height="19" fill="#fbdccb"/>
+<text x="0" y="375" textLength="9" fill="#dc322f">-</text>
+<text x="45" y="375" textLength="72" fill="#2180c2">println!</text>
+<text x="117" y="375" textLength="9" fill="#586e75">(</text>
+<text x="126" y="375" textLength="36" fill="#24897f">"{}"</text>
+<text x="162" y="375" textLength="18" fill="#586e75">, </text>
+<text x="180" y="375" textLength="45" fill="#2180c2">greet</text>
+<text x="225" y="375" textLength="9" fill="#586e75">(</text>
+<text x="234" y="375" textLength="63" fill="#24897f">"world"</text>
+<text x="297" y="375" textLength="531" fill="#586e75">));                                                        </text>
+<rect x="0" y="380" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="394" textLength="9" fill="#738300">+</text>
+<text x="45" y="394" textLength="27" fill="#738300">let</text>
+<text x="72" y="394" textLength="117" fill="#586e75"> name = env::</text>
+<text x="189" y="394" textLength="36" fill="#2180c2">args</text>
+<text x="225" y="394" textLength="27" fill="#586e75">().</text>
+<text x="252" y="394" textLength="27" fill="#2180c2">nth</text>
+<text x="279" y="394" textLength="9" fill="#586e75">(</text>
+<text x="288" y="394" textLength="9" fill="#cb4b16">1</text>
+<text x="297" y="394" textLength="18" fill="#586e75">).</text>
+<text x="315" y="394" textLength="81" fill="#2180c2">unwrap_or</text>
+<text x="396" y="394" textLength="9" fill="#586e75">(</text>
+<text x="405" y="394" textLength="63" fill="#24897f">"world"</text>
+<text x="468" y="394" textLength="9" fill="#586e75">.</text>
+<text x="477" y="394" textLength="36" fill="#2180c2">into</text>
+<text x="513" y="394" textLength="315" fill="#586e75">());                               </text>
+<rect x="0" y="399" width="828" height="19" fill="#e6ebc4"/>
+<text x="0" y="413" textLength="9" fill="#738300">+</text>
+<text x="45" y="413" textLength="72" fill="#2180c2">println!</text>
+<text x="117" y="413" textLength="9" fill="#586e75">(</text>
+<text x="126" y="413" textLength="36" fill="#24897f">"{}"</text>
+<text x="162" y="413" textLength="18" fill="#586e75">, </text>
+<text x="180" y="413" textLength="45" fill="#2180c2">greet</text>
+<text x="225" y="413" textLength="72" fill="#586e75">(&amp;name, </text>
+<text x="297" y="413" textLength="9" fill="#cb4b16">9</text>
+<text x="306" y="413" textLength="522" fill="#586e75">));                                                       </text>
+<text x="0" y="432" textLength="828" fill="#586e75"> }                                                                                          </text>
+<text x="0" y="489" textLength="198" fill="#748181">F1 to F5 turn the page</text>
+<text x="693" y="489" textLength="135" fill="#2180c2" font-weight="bold">solarized-light</text>
+</g>
+</svg>

@@ -15,6 +15,30 @@ An app that streams into a long transcript should not slow down as the session g
 
 The benchmark method, its rebuild-every-frame baseline, and how to run it are in [`docs/benchmarks`](https://github.com/taquangtrung/tuity/blob/main/docs/benchmarks/README.md).
 
+## Gallery
+
+Each picture is drawn by the `gallery` example, in one of the built-in themes.
+
+A streamed Markdown reply, an editor with suggestions, and a notice, in `nord`:
+
+![A chat showing a Markdown reply with highlighted code and a table, above an editor offering commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/chat.svg)
+
+A tree, a line to drag, a table, a rule, and a list, in `catppuccin`:
+
+![A file tree beside a table of jobs and a list of commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/browse.svg)
+
+Fields, a select, a checkbox, buttons, a picker, and a dialog, in `gruvbox`:
+
+![A sign-up form beside a command picker, with a dialog above them](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/form.svg)
+
+A sparkline, bars, progress, and an image drawn as cells, in `dracula`:
+
+![A load chart above bars, progress bars, and a picture of a ball](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/charts.svg)
+
+A diff, in `solarized-light`:
+
+![A highlighted diff with the changed words marked](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/diff.svg)
+
 ## Example
 
 ```rust,no_run
@@ -69,6 +93,8 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 - **Inline viewport.** An app can draw below the prompt and commit finished rows to the terminal's own scrollback.
 - **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`.
 - **Own types at the boundary.** No crossterm type appears in the public API.
+- **Pictures and charts.** `Image` draws by the kitty protocol, Sixel, or cells; `Sparkline` and `BarChart` draw small charts.
+- **Themes.** The theme can follow the terminal's background, be one of seven built in, or be read from a file.
 - **Headless tests.** `TestWindow` sends keys by notation, advances a fake clock, and counts frames; `TreeWindow` does the same for a view app and finds controls by their text.
 
 ## Guides
