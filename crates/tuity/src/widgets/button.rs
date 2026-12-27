@@ -184,7 +184,12 @@ impl Response for ButtonResponse {
 
 /// The part of `area`'s top row from column `x` on.
 pub(super) fn rest_of(area: Rect, x: u16) -> Rect {
-    Rect::new(x, area.y, area.right().saturating_sub(x), 1)
+    Rect::new(
+        x,
+        area.y,
+        area.right().saturating_sub(x),
+        area.height.min(1),
+    )
 }
 
 /// The keys that press a button, checkbox, or closed select unless it is
@@ -231,12 +236,24 @@ pub(super) fn activation(
 mod tests {
     use std::time::Instant;
 
+    use crate::cell::CellBuffer;
     use crate::geometry::{Point, Size};
     use crate::style::{Color, Style};
 
     use super::*;
     use crate::testing::draw_widget;
-    use crate::ui::{EventState, FocusTree};
+    use crate::ui::{EventState, FocusTree, Overlay};
+
+    #[test]
+    fn test_a_button_with_no_rows_draws_nothing() {
+        let mut button = Button::new(WidgetId::new("go"), Line::raw("Go"));
+        let mut buffer = CellBuffer::new(Size::new(8, 2));
+        let (mut overlay, mut focus) = (Overlay::new(), FocusTree::new());
+        let mut frame = Frame::new(&mut buffer, &mut overlay, &mut focus, Instant::now());
+        button.draw(&mut frame, Rect::new(0, 1, 8, 0), &Theme::default());
+        frame.finish();
+        assert_eq!(buffer.row_text(1).trim(), "");
+    }
 
     #[test]
     fn test_label_is_drawn_in_brackets_and_its_width_counts_them() {

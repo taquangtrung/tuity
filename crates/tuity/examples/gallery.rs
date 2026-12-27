@@ -174,7 +174,7 @@ const SIDE: u32 = 96;
 const SAMPLES: usize = 120;
 
 /// The size of the dialog.
-const DIALOG: Size = Size::new(36, 6);
+const DIALOG: Size = Size::new(36, 7);
 
 // ========================================================================
 // Data Structures

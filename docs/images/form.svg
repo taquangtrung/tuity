@@ -259,8 +259,38 @@
 <rect x="427" y="152" width="1" height="19" fill="#928374"/>
 <text x="432" y="166" textLength="387" fill="#ebdbb2">Switch theme                               </text>
 <rect x="823" y="152" width="1" height="19" fill="#928374"/>
-<rect x="427" y="171" width="1" height="19" fill="#928374"/>
-<text x="432" y="185" textLength="387" fill="#ebdbb2">Copy path                                  </text>
+<rect x="256" y="180" width="5" height="1" fill="#928374"/>
+<rect x="256" y="180" width="1" height="10" fill="#928374"/>
+<text x="261" y="185" textLength="63" fill="#ebdbb2">Confirm</text>
+<rect x="324" y="180" width="9" height="1" fill="#928374"/>
+<rect x="333" y="180" width="9" height="1" fill="#928374"/>
+<rect x="342" y="180" width="9" height="1" fill="#928374"/>
+<rect x="351" y="180" width="9" height="1" fill="#928374"/>
+<rect x="360" y="180" width="9" height="1" fill="#928374"/>
+<rect x="369" y="180" width="9" height="1" fill="#928374"/>
+<rect x="378" y="180" width="9" height="1" fill="#928374"/>
+<rect x="387" y="180" width="9" height="1" fill="#928374"/>
+<rect x="396" y="180" width="9" height="1" fill="#928374"/>
+<rect x="405" y="180" width="9" height="1" fill="#928374"/>
+<rect x="414" y="180" width="9" height="1" fill="#928374"/>
+<rect x="423" y="180" width="9" height="1" fill="#928374"/>
+<rect x="432" y="180" width="9" height="1" fill="#928374"/>
+<rect x="441" y="180" width="9" height="1" fill="#928374"/>
+<rect x="450" y="180" width="9" height="1" fill="#928374"/>
+<rect x="459" y="180" width="9" height="1" fill="#928374"/>
+<rect x="468" y="180" width="9" height="1" fill="#928374"/>
+<rect x="477" y="180" width="9" height="1" fill="#928374"/>
+<rect x="486" y="180" width="9" height="1" fill="#928374"/>
+<rect x="495" y="180" width="9" height="1" fill="#928374"/>
+<rect x="504" y="180" width="9" height="1" fill="#928374"/>
+<rect x="513" y="180" width="9" height="1" fill="#928374"/>
+<rect x="522" y="180" width="9" height="1" fill="#928374"/>
+<rect x="531" y="180" width="9" height="1" fill="#928374"/>
+<rect x="540" y="180" width="9" height="1" fill="#928374"/>
+<rect x="549" y="180" width="9" height="1" fill="#928374"/>
+<rect x="558" y="180" width="9" height="1" fill="#928374"/>
+<rect x="567" y="180" width="5" height="1" fill="#928374"/>
+<rect x="571" y="180" width="1" height="10" fill="#928374"/>
 <rect x="823" y="171" width="1" height="19" fill="#928374"/>
 <rect x="4" y="199" width="5" height="1" fill="#928374"/>
 <rect x="4" y="199" width="1" height="10" fill="#928374"/>
@@ -286,44 +316,15 @@
 <rect x="225" y="199" width="9" height="1" fill="#928374"/>
 <rect x="234" y="199" width="9" height="1" fill="#928374"/>
 <rect x="243" y="199" width="9" height="1" fill="#928374"/>
-<rect x="256" y="199" width="5" height="1" fill="#928374"/>
-<rect x="256" y="199" width="1" height="10" fill="#928374"/>
-<text x="261" y="204" textLength="63" fill="#ebdbb2">Confirm</text>
-<rect x="324" y="199" width="9" height="1" fill="#928374"/>
-<rect x="333" y="199" width="9" height="1" fill="#928374"/>
-<rect x="342" y="199" width="9" height="1" fill="#928374"/>
-<rect x="351" y="199" width="9" height="1" fill="#928374"/>
-<rect x="360" y="199" width="9" height="1" fill="#928374"/>
-<rect x="369" y="199" width="9" height="1" fill="#928374"/>
-<rect x="378" y="199" width="9" height="1" fill="#928374"/>
-<rect x="387" y="199" width="9" height="1" fill="#928374"/>
-<rect x="396" y="199" width="9" height="1" fill="#928374"/>
-<rect x="405" y="199" width="9" height="1" fill="#928374"/>
-<rect x="414" y="199" width="9" height="1" fill="#928374"/>
-<rect x="423" y="199" width="9" height="1" fill="#928374"/>
-<rect x="432" y="199" width="9" height="1" fill="#928374"/>
-<rect x="441" y="199" width="9" height="1" fill="#928374"/>
-<rect x="450" y="199" width="9" height="1" fill="#928374"/>
-<rect x="459" y="199" width="9" height="1" fill="#928374"/>
-<rect x="468" y="199" width="9" height="1" fill="#928374"/>
-<rect x="477" y="199" width="9" height="1" fill="#928374"/>
-<rect x="486" y="199" width="9" height="1" fill="#928374"/>
-<rect x="495" y="199" width="9" height="1" fill="#928374"/>
-<rect x="504" y="199" width="9" height="1" fill="#928374"/>
-<rect x="513" y="199" width="9" height="1" fill="#928374"/>
-<rect x="522" y="199" width="9" height="1" fill="#928374"/>
-<rect x="531" y="199" width="9" height="1" fill="#928374"/>
-<rect x="540" y="199" width="9" height="1" fill="#928374"/>
-<rect x="549" y="199" width="9" height="1" fill="#928374"/>
-<rect x="558" y="199" width="9" height="1" fill="#928374"/>
-<rect x="567" y="199" width="5" height="1" fill="#928374"/>
-<rect x="571" y="199" width="1" height="10" fill="#928374"/>
+<rect x="256" y="190" width="1" height="19" fill="#928374"/>
+<rect x="571" y="190" width="1" height="19" fill="#928374"/>
 <text x="576" y="204" textLength="243" fill="#ebdbb2">b                          </text>
 <rect x="823" y="190" width="1" height="19" fill="#928374"/>
 <rect x="4" y="209" width="1" height="19" fill="#928374"/>
 <text x="9" y="223" textLength="45" fill="#fabd2f" font-weight="bold">Asia </text>
 <text x="54" y="223" textLength="9" fill="#fabd2f" font-weight="bold">▾</text>
 <rect x="256" y="209" width="1" height="19" fill="#928374"/>
+<text x="261" y="223" textLength="306" fill="#ebdbb2"> Throw the draft away?            </text>
 <rect x="571" y="209" width="1" height="19" fill="#928374"/>
 <rect x="823" y="209" width="1" height="19" fill="#928374"/>
 <rect x="4" y="237" width="5" height="1" fill="#928374"/>
@@ -356,10 +357,11 @@
 <rect x="234" y="237" width="9" height="1" fill="#928374"/>
 <rect x="243" y="237" width="9" height="1" fill="#928374"/>
 <rect x="256" y="228" width="1" height="19" fill="#928374"/>
-<text x="261" y="242" textLength="306" fill="#ebdbb2"> Throw the draft away?            </text>
 <rect x="571" y="228" width="1" height="19" fill="#928374"/>
 <rect x="823" y="228" width="1" height="19" fill="#928374"/>
 <rect x="256" y="247" width="1" height="19" fill="#928374"/>
+<text x="270" y="261" textLength="99" fill="#928374">[ Discard ]</text>
+<text x="387" y="261" textLength="72" fill="#928374">[ Keep ]</text>
 <rect x="571" y="247" width="1" height="19" fill="#928374"/>
 <rect x="576" y="256" width="9" height="1" fill="#928374"/>
 <rect x="585" y="256" width="9" height="1" fill="#928374"/>
@@ -393,8 +395,6 @@
 <text x="0" y="280" textLength="36" fill="#fabd2f" font-weight="bold">[x] </text>
 <text x="36" y="280" textLength="216" fill="#ebdbb2">Send me the news        </text>
 <rect x="256" y="266" width="1" height="19" fill="#928374"/>
-<text x="288" y="280" textLength="81" fill="#928374">Discard ]</text>
-<text x="405" y="280" textLength="54" fill="#928374">Keep ]</text>
 <rect x="571" y="266" width="1" height="19" fill="#928374"/>
 <rect x="256" y="294" width="5" height="1" fill="#928374"/>
 <rect x="256" y="285" width="1" height="10" fill="#928374"/>
