@@ -39,10 +39,25 @@ pub struct Line {
     /// The style of the cells after its text, to the right edge of each row
     /// it wraps to, or `None` to leave them as they are. Never copied.
     pub fill: Option<Style>,
+    /// Whether it is only decoration, as the rule above a code block: a
+    /// copy leaves the whole line out.
+    pub is_decoration: bool,
+    /// What is drawn before each row it wraps to, never copied.
+    pub prefix: Option<Arc<Prefix>>,
     /// The spans, left first.
     pub spans: Vec<Span>,
     /// The style under every span, patched by each span's own.
     pub style: Style,
+}
+
+/// What a line is drawn behind, as a gutter, a quote's bar, or an indent:
+/// no part of its text, so copying, searching, and byte offsets pass it by.
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub struct Prefix {
+    /// Before the line's first row.
+    pub first: Vec<Span>,
+    /// Before each row after it.
+    pub rest: Vec<Span>,
 }
 
 /// A run of text in one style, optionally a hyperlink.
@@ -65,6 +80,8 @@ impl Line {
     pub fn new(spans: Vec<Span>) -> Self {
         Self {
             fill: None,
+            is_decoration: false,
+            prefix: None,
             spans,
             style: Style::new(),
         }
@@ -96,9 +113,34 @@ impl Line {
         self
     }
 
-    /// The width in cells.
+    /// A line that is drawn but never copied, not even as an empty line.
+    pub fn decoration(spans: Vec<Span>) -> Self {
+        Self {
+            is_decoration: true,
+            ..Self::default().with_prefix(Prefix::new(spans, Vec::new()))
+        }
+    }
+
+    /// This line behind `prefix`, which each of its rows wraps beside.
+    #[must_use]
+    pub fn with_prefix(mut self, prefix: impl Into<Arc<Prefix>>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// The width in cells on one row, its prefix included.
     pub fn width(&self) -> usize {
-        self.spans.iter().map(Span::width).sum()
+        let spans = self.prefix_spans(true).iter().chain(&self.spans);
+        spans.map(Span::width).sum()
+    }
+
+    /// What is drawn before its first row, or before each later one.
+    pub(crate) fn prefix_spans(&self, is_first: bool) -> &[Span] {
+        match &self.prefix {
+            Some(prefix) if is_first => &prefix.first,
+            Some(prefix) => &prefix.rest,
+            None => &[],
+        }
     }
 
     /// Adds `span` at the right.
@@ -106,12 +148,28 @@ impl Line {
         self.spans.push(span);
     }
 
-    /// The unstyled text.
+    /// The unstyled text, without its prefix.
     pub fn plain(&self) -> String {
         self.spans
             .iter()
             .map(|span| span.content.as_ref())
             .collect()
+    }
+}
+
+// ========================================================================
+// Prefix Implementations
+// ========================================================================
+
+impl Prefix {
+    /// `first` before a line's first row and `rest` before the others.
+    pub fn new(first: Vec<Span>, rest: Vec<Span>) -> Self {
+        Self { first, rest }
+    }
+
+    /// `spans` before every row.
+    pub fn repeated(spans: Vec<Span>) -> Self {
+        Self::new(spans.clone(), spans)
     }
 }
 
@@ -208,9 +266,10 @@ impl Text {
         self.lines.push(line);
     }
 
-    /// The unstyled text, lines joined by newlines.
+    /// The unstyled text, lines joined by newlines, without decoration.
     pub fn plain(&self) -> String {
-        let lines: Vec<String> = self.lines.iter().map(Line::plain).collect();
+        let lines = self.lines.iter().filter(|line| !line.is_decoration);
+        let lines: Vec<String> = lines.map(Line::plain).collect();
         lines.join("\n")
     }
 }

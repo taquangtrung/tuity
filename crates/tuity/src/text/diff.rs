@@ -2,9 +2,11 @@
 //! right edge, with the words that changed inside them marked.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use super::sanitize::{SanitizeOptions, sanitize_from};
-use super::styled::{Line, Span, Text};
+use super::styled::{Line, Prefix, Span, Text};
+use super::width::width;
 use crate::style::{Role, Style, Theme};
 
 // ========================================================================
@@ -184,9 +186,22 @@ impl<'a> Row<'a> {
         row
     }
 
-    /// The row as a line in `theme`'s styles, its numbers in columns
-    /// `number_width` wide when given.
-    fn line(&self, number_width: Option<usize>, theme: &Theme) -> Line {
+    /// The row's numbers in the old and the new file, in columns
+    /// `number_width` wide, a blank after each; empty for no width.
+    fn numbers(&self, number_width: Option<usize>) -> String {
+        let Some(width) = number_width else {
+            return String::new();
+        };
+        let column = |number: Option<usize>| match number {
+            Some(number) => format!("{number:>width$} "),
+            None => " ".repeat(width + 1),
+        };
+        column(self.old) + &column(self.new)
+    }
+
+    /// The row as a line in `theme`'s styles behind `numbers`, wrapping
+    /// under its own text.
+    fn line(&self, numbers: String, theme: &Theme) -> Line {
         let text = theme.style(Role::Text);
         let (marker, line_style, word_style) = match self.kind {
             RowKind::Added => (
@@ -205,16 +220,12 @@ impl<'a> Row<'a> {
                 theme.style(Role::RemovedWord),
             ),
         };
-        let mut spans = Vec::new();
-        if let (Some(width), Some(_)) = (number_width, &marker) {
-            let number = |number: Option<usize>| match number {
-                Some(number) => format!("{number:>width$} "),
-                None => " ".repeat(width + 1),
-            };
-            let numbers = number(self.old) + &number(self.new);
-            spans.push(Span::styled(numbers, theme.style(NUMBER_ROLE)));
-        }
-        spans.extend(marker);
+        let prefix = marker.as_ref().map(|marker| {
+            let indent = " ".repeat(width(&numbers) + marker.width());
+            let numbers = Span::styled(numbers, theme.style(NUMBER_ROLE));
+            Prefix::new(vec![numbers], vec![Span::raw(indent)])
+        });
+        let mut spans = Vec::from_iter(marker);
         let mut column = 0;
         let mut push = |range: Range<usize>, style: Style| {
             if range.is_empty() {
@@ -232,7 +243,8 @@ impl<'a> Row<'a> {
             start = word.end;
         }
         push(start..self.text.len(), Style::new());
-        let line = Line::new(spans).with_style(line_style);
+        let mut line = Line::new(spans).with_style(line_style);
+        line.prefix = prefix.map(Arc::new);
         match self.kind {
             RowKind::Added | RowKind::Removed => line.with_fill(line_style),
             RowKind::Context | RowKind::Header | RowKind::Hunk | RowKind::Note => line,
@@ -250,7 +262,7 @@ impl<'a> Row<'a> {
 /// changed in [`Role::AddedWord`] and [`Role::RemovedWord`].
 ///
 /// Lines without any header, as a snippet of `+` and `-` lines, render the
-/// same, unnumbered. Tabs are expanded and control characters made visible.
+/// same, unnumbered. Numbers are a prefix, so a copy leaves them out. Tabs are expanded and control characters made visible.
 pub fn render_diff(diff: &str, theme: &Theme, options: DiffOptions) -> Text {
     let mut position = None;
     let mut rows: Vec<Row<'_>> = diff
@@ -266,11 +278,10 @@ pub fn render_diff(diff: &str, theme: &Theme, options: DiffOptions) -> Text {
     let number_width = last_number
         .filter(|_| options.line_numbers)
         .map(|number| number.to_string().len());
-    Text::new(
-        rows.iter()
-            .map(|row| row.line(number_width, theme))
-            .collect(),
-    )
+    let lines = rows
+        .iter()
+        .map(|row| row.line(row.numbers(number_width), theme));
+    Text::new(lines.collect())
 }
 
 /// A hunk header's range, `start,count` or `start` for one line.
@@ -413,6 +424,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::text::{WrapMode, wrap};
 
     const DIFF: &str = "\
 diff --git a/lib.rs b/lib.rs
@@ -430,6 +442,16 @@ index 1..2 100644
 
     fn render(diff: &str) -> Text {
         render_diff(diff, &Theme::dark(), DiffOptions::default())
+    }
+
+    /// Each line of `text` as drawn, on one row.
+    fn rows(text: &Text) -> Vec<String> {
+        let drawn = |line: &Line| {
+            let prefix = line.prefix_spans(true).iter();
+            let prefix: String = prefix.map(|span| span.content.as_ref()).collect();
+            prefix + &line.plain()
+        };
+        text.lines.iter().map(drawn).collect()
     }
 
     /// The text of the spans of `line` in the style of `role`.
@@ -459,9 +481,8 @@ index 1..2 100644
     fn test_line_numbers_follow_each_file_and_leave_headers_alone() {
         let options = DiffOptions::default().with_line_numbers();
         let text = render_diff(DIFF, &Theme::dark(), options);
-        let rows: Vec<String> = text.lines.iter().map(Line::plain).collect();
         assert_eq!(
-            rows[4..],
+            rows(&text)[4..],
             [
                 "@@ -9,3 +9,4 @@ fn main() {",
                 " 9  9  let a = 1;",
@@ -472,6 +493,15 @@ index 1..2 100644
                 "\\ No newline at end of file",
             ]
         );
+    }
+
+    #[test]
+    fn test_wrapped_change_goes_on_under_its_own_text() {
+        let options = DiffOptions::default().with_line_numbers();
+        let text = render_diff("@@ -1 +1 @@\n-one two", &Theme::dark(), options);
+        let layout = wrap(&text, 9, WrapMode::Word);
+        let last = layout.rows().last().unwrap();
+        assert_eq!((last.prefix, last.range.clone()), (5, 5..8));
     }
 
     #[test]

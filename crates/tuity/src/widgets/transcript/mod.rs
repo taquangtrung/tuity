@@ -137,6 +137,9 @@ pub struct BlockHit {
     pub index: usize,
     /// The line and byte offset within the block.
     pub offset: LineOffset,
+    /// Whether the point is on that text, not on a prefix, a gap, or past
+    /// the text's end.
+    pub on_text: bool,
 }
 
 /// The scrolling of a drag held past an edge.
@@ -381,6 +384,22 @@ impl Transcript {
             block: *self.ids.get(position.index)?,
             index: self.committed + position.index,
             offset: position.offset,
+            on_text: self.is_text_at(point),
+        })
+    }
+
+    /// Whether text of a line is drawn at `point`, not a prefix or nothing.
+    fn is_text_at(&self, point: Point) -> bool {
+        let row = self
+            .visible
+            .get(usize::from(point.y.saturating_sub(self.area.y)))
+            .and_then(|visible| {
+                let block = self.cache.get(*self.ids.get(visible.index)?)?;
+                block.layout.rows().get(visible.row?)
+            });
+        row.is_some_and(|row| {
+            let col = point.x.saturating_sub(self.area.x);
+            (row.prefix..row.prefix.saturating_add(row.width)).contains(&col)
         })
     }
 
@@ -388,6 +407,9 @@ impl Transcript {
     /// ([`TranscriptResponse::Clicked`]), or `None` where the text is not
     /// a link. The transcript never opens it.
     pub fn link_at(&self, hit: BlockHit) -> Option<Arc<str>> {
+        if !hit.on_text {
+            return None;
+        }
         let block = self.cache.get(hit.block)?;
         let line = block.text.lines.get(hit.offset.line)?;
         let mut end = 0;
@@ -408,7 +430,8 @@ impl Transcript {
     }
 
     /// The selected text, with rows that only wrapping split joined back
-    /// and blocks separated by a newline.
+    /// and blocks separated by a newline. Prefixes and decoration are left
+    /// out; `None` when nothing else is selected.
     pub fn selected_text<S: TranscriptSource>(&self, source: &S) -> Option<String> {
         self.selected_text_in(&self.tail(source))
     }
@@ -420,7 +443,8 @@ impl Transcript {
         let mut pieces = Vec::new();
         for index in start.index..=end.index.min(source.len().saturating_sub(1)) {
             let text = self.current_text(source, index);
-            for (line_index, line) in text.lines.iter().enumerate() {
+            let lines = text.lines.iter().enumerate();
+            for (line_index, line) in lines.filter(|(_, line)| !line.is_decoration) {
                 let plain = line.plain();
                 if let Some(range) = selection.covered(index, line_index, &plain) {
                     pieces.push(plain[range].to_owned());
@@ -429,7 +453,7 @@ impl Transcript {
                 }
             }
         }
-        Some(pieces.join("\n"))
+        (!pieces.is_empty()).then(|| pieces.join("\n"))
     }
 
     /// Drops the selection.
@@ -793,6 +817,7 @@ impl Transcript {
             block: self.ids[position.index],
             index: self.committed + position.index,
             offset: position.offset,
+            on_text: true,
         };
         self.found = Some(position);
         self.target = Some(Target::Match(hit));
@@ -994,7 +1019,7 @@ impl Transcript {
             let cells = |text: &str| u16::try_from(width(text)).unwrap_or(u16::MAX);
             let start_col = cells(&plain[layout_row.range.start..from]);
             let end_col = cells(&plain[layout_row.range.start..to]);
-            let x = area.x.saturating_add(start_col);
+            let x = area.x.saturating_add(layout_row.prefix + start_col);
             frame.patch_style(
                 Rect::new(x, area.y, end_col - start_col, 1),
                 self.theme.style(role),
@@ -1353,7 +1378,7 @@ mod tests {
 
     use crate::cell::CellBuffer;
     use crate::style::{Color, Style};
-    use crate::text::{Span, Version};
+    use crate::text::{Line, Prefix, Span, Version};
 
     use super::*;
     use crate::backend::{ButtonInput, PointerMove, WheelInput};
@@ -1425,11 +1450,11 @@ mod tests {
             }
         }
 
-        fn draw(&mut self, source: &Blocks) -> Vec<String> {
+        fn draw(&mut self, source: &impl TranscriptSource) -> Vec<String> {
             self.draw_themed(source, &Theme::dark())
         }
 
-        fn draw_themed(&mut self, source: &Blocks, theme: &Theme) -> Vec<String> {
+        fn draw_themed(&mut self, source: &impl TranscriptSource, theme: &Theme) -> Vec<String> {
             self.buffer.clear();
             let mut frame = Frame::new(
                 &mut self.buffer,
@@ -1476,7 +1501,12 @@ mod tests {
             self.buffer.resize(size);
         }
 
-        fn input(&mut self, source: &Blocks, input: Input, clicks: u8) -> TranscriptResponse {
+        fn input(
+            &mut self,
+            source: &impl TranscriptSource,
+            input: Input,
+            clicks: u8,
+        ) -> TranscriptResponse {
             let mut state = EventState::new(Instant::now(), self.buffer.size());
             state.click_count = clicks;
             let mut cx = EventCx::new(&mut state, &mut self.focus);
@@ -1641,7 +1671,7 @@ mod tests {
         source.items[1].1 = 2;
         source.items[1].2 = "hi".into();
         harness.draw(&source);
-        assert_eq!(harness.transcript.selected_text(&source).unwrap(), "");
+        assert_eq!(harness.transcript.selected_text(&source), None);
     }
 
     #[test]
@@ -2052,6 +2082,74 @@ mod tests {
         let inside = harness.draw(&source);
         harness.transcript.reveal_block(BlockId(20));
         assert_eq!(harness.draw(&source), inside, "it fills the view");
+    }
+
+    /// One block of code in a frame, and a link behind a bar.
+    struct Framed;
+
+    impl TranscriptSource for Framed {
+        fn len(&self) -> usize {
+            1
+        }
+
+        fn id(&self, _index: usize) -> BlockId {
+            BlockId(1)
+        }
+
+        fn version(&self, _index: usize) -> Version {
+            Version(1)
+        }
+
+        fn build(&self, _index: usize, _width: u16, _theme: &Theme) -> Text {
+            let bar = || Prefix::repeated(vec![Span::raw("| ")]);
+            Text::new(vec![
+                Line::decoration(vec![Span::raw("+-- sh")]),
+                Line::raw("let answer = 42;").with_prefix(bar()),
+                Line::default().with_prefix(bar()),
+                Line::decoration(vec![Span::raw("+--")]),
+                Line::new(vec![Span::link("docs", "https://a.example")]).with_prefix(bar()),
+            ])
+        }
+    }
+
+    #[test]
+    fn test_copy_leaves_out_prefixes_and_decoration_and_joins_wrapped_rows() {
+        let mut harness = Harness::new(Size::new(12, 7));
+        let rows = harness.draw(&Framed);
+        assert_eq!(
+            rows[..6],
+            ["+-- sh", "| let answer", "| = 42;", "|", "+--", "| docs"]
+        );
+        let mut select = |from: (u16, u16), to: (u16, u16)| {
+            harness.input(&Framed, button(from.0, from.1, true), 1);
+            harness.input(&Framed, drag(to.0, to.1), 1);
+            harness.input(&Framed, button(to.0, to.1, false), 1);
+            harness.draw(&Framed);
+            harness.transcript.selected_text(&Framed)
+        };
+        let all = select((0, 0), (6, 5));
+        assert_eq!(all.as_deref(), Some("let answer = 42;\n\ndocs"));
+        let from_the_bar = select((0, 2), (3, 2));
+        assert_eq!(from_the_bar.as_deref(), Some("="));
+        assert_eq!(select((0, 4), (1, 5)), None, "only decoration");
+        select((2, 1), (4, 2));
+        let selection = Theme::dark().style(Role::Selection).bg;
+        let marked = |x| harness.buffer.get(Point::new(x, 2)).unwrap().style.bg == selection;
+        assert!(!marked(1) && marked(2) && marked(3) && !marked(4));
+    }
+
+    #[test]
+    fn test_click_on_a_prefix_or_past_the_text_opens_no_link() {
+        let mut harness = Harness::new(Size::new(12, 7));
+        harness.draw(&Framed);
+        let mut link_at = |x| {
+            let hit = harness.transcript.hit_test(Point::new(x, 5)).unwrap();
+            harness.transcript.link_at(hit).is_some()
+        };
+        assert_eq!(
+            [0, 1, 2, 5, 6].map(&mut link_at),
+            [false, false, true, true, false]
+        );
     }
 
     /// Runs the transcript's wake-up `after` a time from `start`.

@@ -12,10 +12,13 @@
 - Add `EventCx::last_frame`, the cells on screen while an input is handled.
 - Add `Driver::push`, to queue an effect from outside a handler.
 - Add `Line::with_fill`, to paint a line's rows to the right edge.
+- Add `Line::with_prefix` and `Line::decoration`, drawn on each wrapped row but never copied.
 - Add `render_diff`, a unified diff on bands with the changed words marked.
 - Add framed code blocks to Markdown: `MarkdownOptions`, `render_markdown_with`, and `MarkdownLog::with_framed_code`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
+- Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.
+- Fix a click beside a link counting as a click on it.
 
 ## [0.0.1] - 2026-12-22
 

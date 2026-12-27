@@ -45,9 +45,9 @@ impl TranscriptSource for Replies {
 
 How the output is laid out:
 
-- **Paragraphs and headings** outside any list or quote stay one line each. The transcript wraps them, and a copied selection joins them back.
-- **List items and block quotes** are wrapped by the renderer, so a wrapped row keeps its item's indent or its quote's bar.
-- **Code blocks** keep their lines as written, under a dim line that names the fence's language. A fence that a stream has not closed yet renders as code up to where the stream is.
+- **Paragraphs, headings, and list items** stay one line each. The transcript wraps them, and a copied selection joins them back.
+- **Indents and quote bars** are [prefixes](transcript.md#prefixes-and-decoration), drawn on every wrapped row and left out of a copy. List bullets and numbers are copied.
+- **Code blocks** keep their lines as written, under a dim line that names the fence's language and is not copied. A fence that a stream has not closed yet renders as code up to where the stream is.
 - **Links** become linked spans (see [hyperlinks](transcript.md#hyperlinks)).
 
 Each element draws in a theme role:
@@ -63,7 +63,7 @@ Each element draws in a theme role:
 
 `MarkdownOptions::default().with_framed_code()`, passed to `render_markdown_with`, sets code blocks apart: a rule above with the fence's language in it, a bar before each row, a rule below, and `Role::CodeBlock` behind the code to the right edge. `MarkdownLog::new().with_framed_code()` does it for every reply. A fence that names `diff` or `patch` renders as [a diff](#diffs).
 
-Framed code is wrapped to the width so that every row keeps its bar. A copied selection therefore holds the bars and the wrapped rows as they show; leave code unframed when copying it whole matters more.
+Every wrapped row keeps its bar. A copied selection holds the code alone, its lines as they were written.
 
 ## Diffs
 
@@ -76,8 +76,10 @@ use tuity::text::{DiffOptions, render_diff};
 let diff = "@@ -7 +7 @@\n-let total = sum(a, b);\n+let total = product(a, b);\n";
 let options = DiffOptions::default().with_line_numbers();
 let text = render_diff(diff, &Theme::dark(), options);
-assert_eq!(text.lines[2].plain(), "  7 +let total = product(a, b);");
+assert_eq!(text.lines[2].plain(), "+let total = product(a, b);");
 ```
+
+The numbers are not copied.
 
 | Element              | Role                                 |
 |----------------------|--------------------------------------|

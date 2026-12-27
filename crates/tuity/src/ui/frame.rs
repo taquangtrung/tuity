@@ -22,10 +22,17 @@ use crate::cell::{Cell, CellBuffer, CellWidth, Cursor};
 use crate::geometry::{Point, Rect, Size};
 use crate::style::Style;
 use crate::style::link::LinkId;
-use crate::text::width::clusters;
+use crate::text::width::{clusters, truncate, width};
 use crate::text::{CachedBlock, Line, Span, TextLayout};
 
 use super::focus::{FocusTree, ScrollWindow};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// What a column no character fits in is drawn as.
+const BLANK: &str = " ";
 
 // ========================================================================
 // Data Structures
@@ -214,7 +221,7 @@ impl<'a> Frame<'a> {
     /// Writes `line` along the top row of `area`; returns the cells written.
     pub fn draw_line(&mut self, area: Rect, line: &Line) -> u16 {
         let mut x = area.x;
-        for span in &line.spans {
+        for span in line.prefix_spans(true).iter().chain(&line.spans) {
             let rest = Rect::new(x, area.y, area.right().saturating_sub(x), area.height);
             if rest.is_empty() {
                 break;
@@ -508,8 +515,8 @@ fn row_line(block: &CachedBlock, row: usize) -> Option<&Line> {
     block.text.lines.get(block.layout.rows().get(row)?.line)
 }
 
-/// The pieces of text visual row `row` of `block` draws, left to right,
-/// each with its line's style and its span; none past the layout's end.
+/// The pieces of text visual row `row` of `block` draws, left to right, its
+/// prefix first, each with its line's style and its span; none past the layout's end.
 fn layout_row_pieces(block: &CachedBlock, row: usize) -> Vec<(&str, Style, &Span)> {
     let layout: &TextLayout = &block.layout;
     let Some(layout_row) = layout.rows().get(row) else {
@@ -519,6 +526,17 @@ fn layout_row_pieces(block: &CachedBlock, row: usize) -> Vec<(&str, Style, &Span
         return Vec::new();
     };
     let mut pieces = Vec::new();
+    let mut room = usize::from(layout_row.prefix);
+    for span in line.prefix_spans(layout_row.range.start == 0) {
+        let piece = truncate(&span.content, room);
+        room -= width(piece);
+        pieces.push((piece, line.style, span));
+        // A wide character cut in half leaves its column blank.
+        if room > 0 && piece.len() < span.content.len() {
+            room -= 1;
+            pieces.push((BLANK, line.style, span));
+        }
+    }
     let mut start = 0;
     for span in &line.spans {
         let end = start + span.content.len();
@@ -540,7 +558,7 @@ fn layout_row_pieces(block: &CachedBlock, row: usize) -> Vec<(&str, Style, &Span
 mod tests {
     use crate::geometry::Size;
     use crate::style::{Attributes, Color, UnderlineStyle};
-    use crate::text::{Span, Text, WrapMode, wrap};
+    use crate::text::{Prefix, Span, Text, WrapMode, wrap};
     use crate::ui::WidgetId;
 
     use super::*;
@@ -791,6 +809,22 @@ mod tests {
         assert_eq!(buffer.row_text(1).trim_end(), "row 40");
         assert_eq!(buffer.row_text(5).trim_end(), "row 44");
         assert_eq!(buffer.row_text(6).trim_end(), "");
+    }
+
+    #[test]
+    fn test_prefix_is_drawn_on_every_row_and_cut_where_the_text_starts() {
+        let prefix = Prefix::new(vec![Span::raw("1 ")], vec![Span::raw("表")]);
+        let text = Text::from(Line::raw("abcd").with_prefix(prefix));
+        for (width, expected) in [(4, ["1 ab", "表cd"]), (2, ["1a", " b"])] {
+            let block = CachedBlock {
+                layout: wrap(&text, width, WrapMode::Word),
+                text: text.clone(),
+            };
+            let drawn = with_frame(Size::new(width, 2), |frame| {
+                frame.draw_layout(frame.area(), &block, 0);
+            });
+            assert_eq!([drawn.row_text(0), drawn.row_text(1)], expected);
+        }
     }
 
     #[test]

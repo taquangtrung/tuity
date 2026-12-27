@@ -6,12 +6,13 @@
 //! one row, so the same layout serves drawing, hit-testing, and selection.
 //! In word mode, whitespace that reaches past the width hangs at the end of
 //! its row instead of starting the next one; a row's `width` never counts
-//! more than the wrap width.
+//! more than the wrap width. A line's prefix takes its columns on each row
+//! before the text and is no part of the bytes.
 
 use std::ops::Range;
 
-use super::styled::{Line, Text};
-use super::width::clusters;
+use super::styled::{Line, Span, Text};
+use super::width::{clusters, width as text_width};
 
 // ========================================================================
 // Data Structures
@@ -33,9 +34,12 @@ pub struct TextLayout {
 pub struct LayoutRow {
     /// The source line the row belongs to.
     pub line: usize,
+    /// The cells its line's prefix takes before the text; a prefix that
+    /// would leave none for the text is cut.
+    pub prefix: u16,
     /// The bytes of the line, its spans' text joined, the row shows.
     pub range: Range<usize>,
-    /// The cells the row's text takes, at most the wrap width.
+    /// The cells the row's text takes, at most those the prefix leaves.
     pub width: u16,
 }
 
@@ -70,6 +74,17 @@ pub enum WrapMode {
     Word,
 }
 
+/// The columns the prefixes of a line take of the wrap width.
+#[derive(Clone, Copy)]
+struct Margins {
+    /// On its first row.
+    first: usize,
+    /// On each later row.
+    rest: usize,
+    /// The wrap width.
+    width: usize,
+}
+
 /// The state of one row while a line is being wrapped.
 struct RowBuilder {
     /// Where the last whitespace run ended, and the row's width there.
@@ -87,6 +102,45 @@ struct BreakPoint {
     offset: usize,
     /// The row's width up to there.
     used: usize,
+}
+
+// ========================================================================
+// Margins Implementations
+// ========================================================================
+
+impl Margins {
+    /// Those of `line` at `width` cells, leaving each row one at least.
+    fn new(line: &Line, width: usize) -> Self {
+        let cells = |is_first| {
+            let taken: usize = line.prefix_spans(is_first).iter().map(Span::width).sum();
+            taken.min(width.saturating_sub(1))
+        };
+        Self {
+            first: cells(true),
+            rest: cells(false),
+            width,
+        }
+    }
+
+    /// The cells the prefix takes on the row starting at byte `start`.
+    fn prefix(self, start: usize) -> usize {
+        match start {
+            0 => self.first,
+            _ => self.rest,
+        }
+    }
+
+    /// The cells left for text on the row starting at byte `start`.
+    fn room(self, start: usize) -> usize {
+        self.width - self.prefix(start)
+    }
+
+    /// Whether a row starting at byte `start` that ends after `used` cells
+    /// gives what follows more room than it has there. It does not after a
+    /// list marker, whose text goes on at the same column.
+    fn is_worth_breaking(self, start: usize, used: usize) -> bool {
+        self.width - self.rest > self.room(start).saturating_sub(used)
+    }
 }
 
 // ========================================================================
@@ -154,7 +208,7 @@ impl TextLayout {
         let range = &self.rows[row].range;
         let start = range.start;
         let row_text = source.get(start..range.end)?;
-        let mut col = 0;
+        let mut col = usize::from(self.rows[row].prefix);
         for cluster in clusters(row_text) {
             if start + cluster.offset == offset {
                 return Some(RowCol {
@@ -171,13 +225,14 @@ impl TextLayout {
     }
 
     /// The byte offset in `text` drawn at `position`: the start of the
-    /// cluster covering the column, or the row's end past its text. `None`
+    /// cluster covering the column, the row's start on its prefix, or the
+    /// row's end past its text. `None`
     /// when the row is out of range.
     pub fn offset_at(&self, text: &Text, position: RowCol) -> Option<LineOffset> {
         let row = self.rows.get(position.row)?;
         let source = text.lines.get(row.line).map(Line::plain)?;
         let row_text = source.get(row.range.clone())?;
-        let target = usize::from(position.col);
+        let target = usize::from(position.col.saturating_sub(row.prefix));
         let mut col = 0;
         for cluster in clusters(row_text) {
             if col + cluster.width > target {
@@ -213,29 +268,38 @@ pub fn wrap(text: &Text, width: u16, mode: WrapMode) -> TextLayout {
     for (index, line) in text.lines.iter().enumerate() {
         layout.line_starts.push(layout.rows.len());
         let source = line.plain();
+        let margins = Margins::new(line, usize::from(width));
         match mode {
             WrapMode::None => layout.rows.push(LayoutRow {
                 line: index,
+                prefix: saturate(margins.first),
                 range: 0..source.len(),
-                width: saturate(line.width()).min(width),
+                width: saturate(text_width(&source).min(margins.room(0))),
             }),
             WrapMode::Character | WrapMode::Word => {
-                wrap_line(&source, index, usize::from(width), mode, &mut layout.rows);
+                wrap_line(&source, index, margins, mode, &mut layout.rows);
             }
         }
     }
     layout
 }
 
-/// Pushes the rows of line `line`, whose text is `source`, wrapped to
-/// `width` cells, onto `rows`.
-fn wrap_line(source: &str, line: usize, width: usize, mode: WrapMode, rows: &mut Vec<LayoutRow>) {
+/// Pushes the rows of line `line`, whose text is `source`, wrapped within
+/// `margins`, onto `rows`.
+fn wrap_line(
+    source: &str,
+    line: usize,
+    margins: Margins,
+    mode: WrapMode,
+    rows: &mut Vec<LayoutRow>,
+) {
     let mut row = RowBuilder::new(0);
     let push = |rows: &mut Vec<LayoutRow>, start: usize, end: usize, used: usize| {
         rows.push(LayoutRow {
             line,
+            prefix: saturate(margins.prefix(start)),
             range: start..end,
-            width: saturate(used.min(width)),
+            width: saturate(used.min(margins.room(start))),
         });
     };
     for cluster in clusters(source) {
@@ -249,18 +313,19 @@ fn wrap_line(source: &str, line: usize, width: usize, mode: WrapMode, rows: &mut
             });
             continue;
         }
-        if row.used + cluster.width <= width || row.start == cluster.offset {
+        if row.used + cluster.width <= margins.room(row.start) || row.start == cluster.offset {
             row.used += cluster.width;
             continue;
         }
-        if let Some(point) = row.last_break.take() {
+        let point = row.last_break.take();
+        if let Some(point) = point.filter(|at| margins.is_worth_breaking(row.start, at.used)) {
             push(rows, row.start, point.offset, point.used);
             row = RowBuilder {
                 last_break: None,
                 start: point.offset,
                 used: row.used - point.used,
             };
-            if row.used + cluster.width <= width || row.start == cluster.offset {
+            if row.used + cluster.width <= margins.room(row.start) || row.start == cluster.offset {
                 row.used += cluster.width;
                 continue;
             }
@@ -284,7 +349,7 @@ fn saturate(value: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::width;
+    use crate::text::{Prefix, width};
 
     fn row_texts(text: &Text, layout: &TextLayout) -> Vec<String> {
         layout
@@ -377,6 +442,49 @@ mod tests {
         for mode in [WrapMode::Character, WrapMode::None, WrapMode::Word] {
             assert_eq!(wrap(&text, 0, mode).row_count(), 0);
         }
+    }
+
+    /// `text` behind `first` on its first row and `rest` on the others.
+    fn prefixed(text: &'static str, first: &'static str, rest: &'static str) -> Text {
+        let prefix = Prefix::new(vec![Span::raw(first)], vec![Span::raw(rest)]);
+        Text::from(Line::raw(text).with_prefix(prefix))
+    }
+
+    #[test]
+    fn test_prefix_narrows_each_row_and_shifts_its_columns() {
+        let text = prefixed("one two three four", "12 | ", "| ");
+        let layout = wrap(&text, 10, WrapMode::Word);
+        assert_eq!(
+            row_texts(&text, &layout),
+            ["one ", "two ", "three ", "four"]
+        );
+        let prefixes: Vec<u16> = layout.rows().iter().map(|row| row.prefix).collect();
+        assert_eq!(prefixes, [5, 2, 2, 2]);
+        for offset in 0..=18 {
+            let position = layout.position_of(&text, 0, offset).unwrap();
+            assert!(position.col >= prefixes[position.row]);
+            assert_eq!(
+                layout.offset_at(&text, position),
+                Some(LineOffset { line: 0, offset })
+            );
+        }
+        let on_prefix = layout.offset_at(&text, RowCol { col: 1, row: 1 });
+        assert_eq!(on_prefix.map(|at| at.offset), Some(4), "the row's start");
+    }
+
+    #[test]
+    fn test_long_word_after_a_marker_stays_beside_it() {
+        let text = prefixed("* abcdefgh", "", "  ");
+        let layout = wrap(&text, 6, WrapMode::Word);
+        assert_eq!(row_texts(&text, &layout), ["* abcd", "efgh"]);
+    }
+
+    #[test]
+    fn test_prefix_wider_than_the_width_leaves_a_column_for_text() {
+        let text = prefixed("ab", "12345", "12345");
+        let layout = wrap(&text, 3, WrapMode::Word);
+        assert_eq!(row_texts(&text, &layout), ["a", "b"]);
+        assert_eq!(layout.rows()[1].prefix, 2);
     }
 
     #[test]

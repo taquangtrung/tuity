@@ -154,6 +154,23 @@ To select text outside a transcript, see [selecting text off the screen](widget-
 
 `hit_test(point)` maps a cell to the block and text offset drawn there in the last frame, for example to fold a tool call on click. A single click also returns `TranscriptResponse::Clicked` with the same hit.
 
+## Prefixes and decoration
+
+A gutter, a bar, or a line number belongs on screen but not in a copy. Give it to the line as a `Prefix`: what is drawn before its first row, and before each row it wraps to after that. A line that is all ornament, such as the rule above a code block, is a `Line::decoration`:
+
+```rust
+use tuity::text::{Line, Prefix, Span, Text};
+
+let bar = Prefix::repeated(vec![Span::raw("│ ")]);
+let text = Text::new(vec![
+    Line::decoration(vec![Span::raw("╭─ sh")]),
+    Line::raw("cargo test").with_prefix(bar),
+]);
+assert_eq!(text.plain(), "cargo test");
+```
+
+Neither is copied or found by a search. A drag that starts on a prefix selects from the start of the row beside it.
+
 ## Hyperlinks
 
 A span made with `Span::link(text, url)`, or any span given `.with_link(url)`, is a hyperlink. It draws in the theme's `Role::Link` style under the span's own style. The screen writes it inside an OSC 8 sequence, so a terminal that supports OSC 8 makes it clickable. The URL is sanitized first: control characters are removed and anything outside printable ASCII is percent-encoded, so it cannot end the sequence early.

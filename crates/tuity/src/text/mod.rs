@@ -22,7 +22,7 @@ pub use markdown::render_markdown_highlighted;
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownBlocks, MarkdownOptions, render_markdown, render_markdown_with};
 pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanitize};
-pub use styled::{Line, Span, Text};
+pub use styled::{Line, Prefix, Span, Text};
 #[cfg(feature = "syntax")]
 pub use syntax::SyntaxHighlighter;
 pub use wrap::{LayoutRow, LineOffset, RowCol, TextLayout, WrapMode, wrap};

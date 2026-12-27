@@ -396,6 +396,6 @@ mod tests {
             &Theme::dark(),
             &HIGHLIGHTER,
         );
-        assert_eq!(text.plain(), "rust\nlet x = 1;");
+        assert_eq!(text.plain(), "let x = 1;");
     }
 }

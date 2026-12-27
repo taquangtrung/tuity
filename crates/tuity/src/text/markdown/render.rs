@@ -1,8 +1,7 @@
 //! Markdown rendered into styled [`Text`] for a transcript block, with list
-//! and quote rows wrapped under their markers.
+//! and quote rows wrapping under their markers.
 
 use std::mem;
-use std::ops::Range;
 use std::sync::Arc;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
@@ -13,7 +12,7 @@ use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax")]
 use crate::text::syntax::SyntaxHighlighter;
 use crate::text::width::{truncate, width};
-use crate::text::{DiffOptions, Line, Span, Text, WrapMode, render_diff, wrap};
+use crate::text::{DiffOptions, Line, Prefix, Span, Text, render_diff};
 
 // ========================================================================
 // Constants
@@ -57,8 +56,8 @@ const CELL_SEPARATOR: &str = " │ ";
 /// Where two cells' rules meet under a table's header.
 const RULE_JOIN: &str = "─┼─";
 
-/// The fewest columns text is wrapped to when its prefixes fill the width.
-const MIN_WRAP_WIDTH: u16 = 1;
+/// The fewest columns a rule takes when its prefixes fill the width.
+const MIN_RULE_WIDTH: u16 = 1;
 
 /// The role of code, inline and in blocks.
 const CODE_ROLE: Role = Role::Info;
@@ -93,8 +92,8 @@ const LABEL_ROLE: Role = Role::Dim;
 pub struct MarkdownOptions {
     /// Whether code blocks are framed: their language in a rule above, a
     /// bar before each row, and [`Role::CodeBlock`] behind the code to the
-    /// right edge. Framed code is wrapped to the width, and a fence naming
-    /// a `diff` shows as [`render_diff`] renders it.
+    /// right edge. A copy holds the code alone. A fence naming a `diff`
+    /// shows as [`render_diff`] renders it.
     pub framed_code: bool,
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax")]
@@ -110,8 +109,6 @@ struct Renderer<'t> {
     code_language: Option<String>,
     /// The open list items and block quotes, outermost first.
     containers: Vec<Container>,
-    /// The fill of the lines being built, while they are code in a frame.
-    fill: Option<Style>,
     /// Whether code blocks are framed.
     framed_code: bool,
     /// The spans of the paragraph, heading, or cell being built.
@@ -197,7 +194,6 @@ impl<'t> Renderer<'t> {
             code: None,
             code_language: None,
             containers: Vec::new(),
-            fill: None,
             framed_code: false,
             inline: Vec::new(),
             #[cfg(feature = "syntax")]
@@ -378,7 +374,7 @@ impl<'t> Renderer<'t> {
     fn close_item(&mut self) {
         self.flush_inline();
         if matches!(self.containers.last(), Some(Container::Item(item)) if item.marker.is_some()) {
-            self.emit(Vec::new(), WrapMode::Word);
+            self.emit(Vec::new());
         }
         self.containers.pop();
     }
@@ -403,7 +399,7 @@ impl<'t> Renderer<'t> {
         }
         if let Some(language) = &self.code_language {
             let label = Span::styled(language.clone(), self.theme.style(LABEL_ROLE));
-            self.emit(vec![label], WrapMode::Character);
+            self.emit_line(Line::decoration(vec![label]));
         }
         let code = self.code.take().unwrap_or_default();
         let lines: Vec<&str> = code
@@ -412,7 +408,7 @@ impl<'t> Renderer<'t> {
             .split('\n')
             .collect();
         for spans in self.code_spans(&lines) {
-            self.emit(spans, WrapMode::Character);
+            self.emit(spans);
         }
         self.code_language = None;
         self.owe_gap();
@@ -440,17 +436,20 @@ impl<'t> Renderer<'t> {
         self.containers.push(Container::Bar);
         for line in lines {
             let under = band.patch(line.style);
-            let styled = |mut span: Span| {
-                span.style = under.patch(span.style);
-                span
+            let styled = |spans: Vec<Span>| -> Vec<Span> {
+                let styled = spans.into_iter().map(|mut span| {
+                    span.style = under.patch(span.style);
+                    span
+                });
+                styled.collect()
             };
-            self.fill = Some(band.patch(line.fill.unwrap_or_default()));
-            self.emit(
-                line.spans.into_iter().map(styled).collect(),
-                WrapMode::Character,
-            );
+            let mut framed = Line::new(styled(line.spans));
+            framed.prefix = line.prefix.map(|prefix| {
+                let Prefix { first, rest } = Arc::unwrap_or_clone(prefix);
+                Arc::new(Prefix::new(styled(first), styled(rest)))
+            });
+            self.emit_line(framed.with_fill(band.patch(line.fill.unwrap_or_default())));
         }
-        self.fill = None;
         self.containers.pop();
         self.emit_frame_rule(FRAME_BOTTOM, None);
         self.owe_gap();
@@ -477,7 +476,7 @@ impl<'t> Renderer<'t> {
                 ]
             }
         };
-        self.emit(spans, WrapMode::None);
+        self.emit_line(Line::decoration(spans));
     }
 
     /// The spans of each of a code block's `lines`: highlighted when its
@@ -526,14 +525,11 @@ impl<'t> Renderer<'t> {
         for (index, row) in table.rows.iter().enumerate() {
             let head = index < table.head_rows;
             let spans = self.table_row(row, &widths, &table.alignments, head);
-            self.emit(spans, WrapMode::Word);
+            self.emit(spans);
             if head && index + 1 == table.head_rows {
                 let parts: Vec<String> =
                     widths.iter().map(|w| RULE.to_string().repeat(*w)).collect();
-                self.emit(
-                    vec![Span::styled(parts.join(RULE_JOIN), rule)],
-                    WrapMode::Word,
-                );
+                self.emit(vec![Span::styled(parts.join(RULE_JOIN), rule)]);
             }
         }
         self.owe_gap();
@@ -622,7 +618,7 @@ impl<'t> Renderer<'t> {
         self.flush_inline();
         let room = usize::from(self.content_width());
         let rule = Span::styled(RULE.to_string().repeat(room), self.theme.style(RULE_ROLE));
-        self.emit(vec![rule], WrapMode::None);
+        self.emit(vec![rule]);
         self.owe_gap();
     }
 
@@ -650,33 +646,33 @@ impl<'t> Renderer<'t> {
             lines.pop();
         }
         for line in lines {
-            self.emit(line.spans, WrapMode::Word);
+            self.emit(line.spans);
         }
     }
 
-    /// Adds one source line of `spans` under the open containers: as is
-    /// when there are none, otherwise wrapped by `mode` to the width they
-    /// leave, each row behind their prefixes. The whitespace a row broke
-    /// at is dropped, so no row is wider than the width.
-    fn emit(&mut self, spans: Vec<Span>, mode: WrapMode) {
+    /// Adds one line of `spans` under the open containers.
+    fn emit(&mut self, spans: Vec<Span>) {
+        self.emit_line(Line::new(spans));
+    }
+
+    /// Adds `line` under the open containers: their bars and indents go
+    /// before its own prefix. A list marker is part of its text, to be
+    /// copied with it, unless something not copied stands between them.
+    fn emit_line(&mut self, mut line: Line) {
         self.emit_gap();
-        if self.containers.is_empty() {
-            self.push_line(spans);
-            return;
-        }
-        let text = Text::from(Line::new(spans));
-        let layout = wrap(&text, self.content_width(), mode);
-        let source = &text.lines[0].spans;
-        let last = layout.row_count().saturating_sub(1);
-        for (index, row) in layout.rows().iter().enumerate() {
-            let mut slice = slice_spans(source, row.range.clone());
-            if index < last {
-                trim_end(&mut slice);
+        let (mut first, marker) = self.take_prefix();
+        let mut rest = self.prefix(self.containers.len());
+        match line.prefix.take().map(Arc::unwrap_or_clone) {
+            Some(own) => {
+                first.extend(marker);
+                first.extend(own.first);
+                rest.extend(own.rest);
             }
-            let mut line = self.take_prefix();
-            line.extend(slice);
-            self.push_line(line);
+            None => {
+                line.spans.splice(0..0, marker);
+            }
         }
+        self.push_line(line, Prefix::new(first, rest));
     }
 
     /// Adds the blank line owed, if any, under the containers that were
@@ -690,25 +686,31 @@ impl<'t> Renderer<'t> {
         }
         let mut prefix = self.prefix(depth);
         trim_end(&mut prefix);
-        self.push_line(prefix);
+        self.push_line(Line::default(), Prefix::new(prefix, Vec::new()));
     }
 
-    /// The prefixes of every open container for the next row, taking each
-    /// item's marker the first time.
-    fn take_prefix(&mut self) -> Vec<Span> {
-        let bar = self.theme.style(RULE_ROLE);
+    /// What the open containers put before the next line, taking each item's
+    /// marker the first time: the part that is never copied, then, on a line
+    /// that takes a marker, the marker with the indents beside it.
+    fn take_prefix(&mut self) -> (Vec<Span>, Vec<Span>) {
+        let mut prefix = self.prefix(self.containers.len());
         let marker_style = self.theme.style(MARKER_ROLE);
-        let mut spans = Vec::new();
-        for container in &mut self.containers {
-            match container {
-                Container::Item(item) => match item.marker.take() {
-                    Some(marker) => spans.push(Span::styled(marker, marker_style)),
-                    None => spans.push(Span::raw(" ".repeat(item.indent))),
-                },
-                Container::Bar => spans.push(Span::styled(BAR, bar)),
+        let after_bar = self
+            .containers
+            .iter()
+            .rposition(|container| matches!(container, Container::Bar))
+            .map_or(0, |bar| bar + 1);
+        let mut copied_from = prefix.len();
+        for (index, container) in self.containers.iter_mut().enumerate() {
+            if let Container::Item(item) = container
+                && let Some(marker) = item.marker.take()
+            {
+                prefix[index] = Span::styled(marker, marker_style);
+                copied_from = after_bar;
             }
         }
-        spans
+        let marker = prefix.split_off(copied_from);
+        (prefix, marker)
     }
 
     /// The prefixes of the outermost `depth` containers for a row that
@@ -730,14 +732,15 @@ impl<'t> Renderer<'t> {
     fn content_width(&self) -> u16 {
         let taken = spans_width(&self.prefix(self.containers.len()));
         let room = usize::from(self.width).saturating_sub(taken);
-        u16::try_from(room).unwrap_or(u16::MAX).max(MIN_WRAP_WIDTH)
+        u16::try_from(room).unwrap_or(u16::MAX).max(MIN_RULE_WIDTH)
     }
 
-    /// Adds a line of `spans` over the body text style.
-    fn push_line(&mut self, spans: Vec<Span>) {
-        let text = self.theme.style(Role::Text);
-        let mut line = Line::new(spans).with_style(text);
-        line.fill = self.fill;
+    /// Adds `line` behind `prefix`, over the body text style.
+    fn push_line(&mut self, line: Line, prefix: Prefix) {
+        let mut line = line.with_style(self.theme.style(Role::Text));
+        if !(prefix.first.is_empty() && prefix.rest.is_empty()) {
+            line = line.with_prefix(prefix);
+        }
         self.lines.push(line);
     }
 
@@ -764,10 +767,10 @@ impl<'t> Renderer<'t> {
 /// markers in [`Role::Accent`], quote bars and rules in [`Role::Border`],
 /// and links as linked spans.
 ///
-/// Paragraphs and headings outside any list or quote stay one line each, so
-/// the transcript wraps them and a copied selection joins them back. Inside
-/// a list item or a block quote, text is wrapped to `width`, so a wrapped
-/// row keeps its item's indent or its quote's bar. Code keeps its lines as
+/// Each paragraph, heading, list item, and line of code stays one line, so
+/// the transcript wraps it and a copied selection joins it back. Indents,
+/// quote bars, and a code block's language are drawn on every row that needs
+/// them but are never copied; `width` sizes the rules. Code keeps its lines as
 /// written, and unfinished input, such as a fence a stream has not closed
 /// yet, renders as far as it goes. Call it from
 /// [`TranscriptSource::build`](crate::widgets::TranscriptSource::build) with
@@ -838,25 +841,6 @@ fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(Span::width).sum()
 }
 
-/// The parts of `spans` inside the byte `range` of their text joined,
-/// each keeping its style and link.
-fn slice_spans(spans: &[Span], range: Range<usize>) -> Vec<Span> {
-    let mut slices = Vec::new();
-    let mut start = 0;
-    for span in spans {
-        let end = start + span.content.len();
-        let from = range.start.max(start);
-        let to = range.end.min(end);
-        if from < to {
-            let mut slice = span.clone();
-            slice.content = span.content[from - start..to - start].to_owned().into();
-            slices.push(slice);
-        }
-        start = end;
-    }
-    slices
-}
-
 /// Drops the whitespace at the end of `spans`, and spans left empty.
 fn trim_end(spans: &mut Vec<Span>) {
     while let Some(last) = spans.last_mut() {
@@ -878,17 +862,34 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::text::width::width as columns;
+    use crate::text::{LayoutRow, WrapMode, wrap};
 
-    /// The plain rows of `source` rendered at `width` in the dark theme.
+    /// The rows of `source` rendered and wrapped at `width` in the dark theme.
     fn rows(source: &str, width: u16) -> Vec<String> {
-        let text = render_markdown(source, width, &Theme::dark());
-        text.lines.iter().map(Line::plain).collect()
+        drawn(&render_markdown(source, width, &Theme::dark()), width)
+    }
+
+    /// The rows `text` wraps to at `width`, prefixes drawn.
+    fn drawn(text: &Text, width: u16) -> Vec<String> {
+        let layout = wrap(text, width, WrapMode::Word);
+        let row = |row: &LayoutRow| {
+            let line = &text.lines[row.line];
+            let prefix = line.prefix_spans(row.range.start == 0).iter();
+            let prefix: String = prefix.map(|span| span.content.as_ref()).collect();
+            let drawn = prefix + &line.plain()[row.range.clone()];
+            drawn.trim_end().to_owned()
+        };
+        layout.rows().iter().map(row).collect()
     }
 
     /// The span of `source`'s first line whose text is `content`.
     fn span_of(source: &str, content: &str) -> Span {
         let text = render_markdown(source, 80, &Theme::dark());
-        let spans = text.lines.into_iter().flat_map(|line| line.spans);
+        let spans = text.lines.into_iter().flat_map(|line| {
+            let prefix = line.prefix_spans(true).to_vec();
+            prefix.into_iter().chain(line.spans)
+        });
         spans
             .into_iter()
             .find(|span| span.content == content)
@@ -915,8 +916,8 @@ mod tests {
     fn test_blocks_are_separated_by_one_blank_line() {
         let source = "# Title\nbody\n\n---\n\n## Sub";
         assert_eq!(
-            rows(source, 6),
-            ["# Title", "", "body", "", "──────", "", "## Sub"]
+            rows(source, 7),
+            ["# Title", "", "body", "", "───────", "", "## Sub"]
         );
         let title = Theme::dark().style(HEADING_ROLE);
         assert_eq!(span_of("# Title", "Title").style, title);
@@ -929,9 +930,11 @@ mod tests {
 
     #[test]
     fn test_top_level_paragraph_is_left_for_the_transcript_to_wrap() {
+        let source = "a paragraph longer than the width";
+        let text = render_markdown(source, 10, &Theme::dark());
         assert_eq!(
-            rows("a paragraph longer than the width", 10),
-            ["a paragraph longer than the width"]
+            text,
+            Text::from(Line::raw(source).with_style(Theme::dark().style(Role::Text)))
         );
     }
 
@@ -1035,16 +1038,15 @@ x = 1
     #[test]
     fn test_framed_code_is_labelled_barred_and_wrapped_inside_its_containers() {
         let text = framed("- item\n\n  ```sh\n  ls -la /etc\n\n  ```\n\nafter", 14);
-        let rows: Vec<String> = text.lines.iter().map(Line::plain).collect();
         assert_eq!(
-            rows,
+            drawn(&text, 14),
             [
                 "• item",
                 "",
                 "  ╭─ sh ──────",
-                "  │ ls -la /et",
-                "  │ c",
-                "  │ ",
+                "  │ ls -la",
+                "  │ /etc",
+                "  │",
                 "  ╰───────────",
                 "",
                 "after",
@@ -1058,8 +1060,16 @@ x = 1
             .collect();
         assert_eq!(
             fills,
-            [false, false, false, true, true, true, false, false, false]
+            [false, false, false, true, true, false, false, false]
         );
+    }
+
+    #[test]
+    fn test_copied_text_has_list_markers_but_no_bars_frames_or_labels() {
+        let source = "> - outer text\n>   - inner\n>\n>   ```sh\n>   ls\n>   ```\n\n- > quoted";
+        let plain = "- outer text\n\n  - inner\nls\n\nquoted".replace('-', "•");
+        assert_eq!(render_markdown(source, 9, &Theme::dark()).plain(), plain);
+        assert_eq!(framed(source, 9).plain(), plain);
     }
 
     #[test]
@@ -1122,8 +1132,8 @@ x = 1
             code in "[a-z表 ]{0,40}",
             width in 4u16..40,
         ) {
-            for line in &framed(&format!("```{label}\n{code}\n```"), width).lines {
-                prop_assert!(line.width() <= usize::from(width), "{:?} at {}", line.plain(), width);
+            for row in drawn(&framed(&format!("```{label}\n{code}\n```"), width), width) {
+                prop_assert!(columns(&row) <= usize::from(width), "{row:?} at {width}");
             }
         }
 
@@ -1136,8 +1146,8 @@ x = 1
             let marker = if quote { "> " } else { "- " };
             let source = format!("{marker}{}", words.join(" "));
             let text = render_markdown(&source, width, &Theme::dark());
-            for line in &text.lines {
-                prop_assert!(line.width() <= usize::from(width), "{:?} at {}", line.plain(), width);
+            for row in drawn(&text, width) {
+                prop_assert!(columns(&row) <= usize::from(width), "{row:?} at {width}");
             }
         }
     }
