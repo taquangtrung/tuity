@@ -16,7 +16,7 @@ mod wrap;
 
 pub use ansi::parse_ansi;
 pub use cache::{BlockId, CachedBlock, LayoutCache, Version};
-pub use diff::{DiffOptions, render_diff};
+pub use diff::{DiffNumbers, DiffOptions, render_diff};
 #[cfg(feature = "syntax")]
 pub use markdown::render_markdown_highlighted;
 #[cfg(feature = "markdown")]

@@ -71,15 +71,15 @@ Every wrapped row keeps its bar. A copied selection holds the code alone, its li
 
 ```rust
 use tuity::style::Theme;
-use tuity::text::{DiffOptions, render_diff};
+use tuity::text::{DiffNumbers, DiffOptions, render_diff};
 
 let diff = "@@ -7 +7 @@\n-let total = sum(a, b);\n+let total = product(a, b);\n";
-let options = DiffOptions::default().with_line_numbers();
+let options = DiffOptions::default().with_numbers(DiffNumbers::Split);
 let text = render_diff(diff, &Theme::dark(), options);
 assert_eq!(text.lines[2].plain(), "+let total = product(a, b);");
 ```
 
-The numbers are not copied.
+`DiffNumbers::Split` numbers each line in the old and the new file, and `DiffNumbers::Merged` uses one column, for a narrow window. The numbers are not copied. `without_file_headers()` leaves out the lines before each file's hunks, for an app that names the file itself.
 
 | Element              | Role                                 |
 |----------------------|--------------------------------------|

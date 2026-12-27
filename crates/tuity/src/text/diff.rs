@@ -38,8 +38,24 @@ const NUMBER_ROLE: Role = Role::Dim;
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 #[non_exhaustive]
 pub struct DiffOptions {
-    /// Whether each line shows its number in the old and the new file.
-    pub line_numbers: bool,
+    /// Whether the lines before each file's hunks, its names among them,
+    /// are left out, as where the app names the file itself.
+    pub hides_file_headers: bool,
+    /// How lines are numbered.
+    pub numbers: DiffNumbers,
+}
+
+/// How the lines of a diff are numbered.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum DiffNumbers {
+    /// Not at all.
+    #[default]
+    Hidden,
+    /// In one column: a removed line by the old file, others by the new.
+    Merged,
+    /// In a column for the old file and one for the new.
+    Split,
 }
 
 /// One line of a diff.
@@ -90,10 +106,17 @@ struct Position {
 // ========================================================================
 
 impl DiffOptions {
-    /// These options with each line numbered in the old and the new file.
+    /// These options with lines numbered as `numbers` says.
     #[must_use]
-    pub fn with_line_numbers(mut self) -> Self {
-        self.line_numbers = true;
+    pub fn with_numbers(mut self, numbers: DiffNumbers) -> Self {
+        self.numbers = numbers;
+        self
+    }
+
+    /// These options with the file headers left out.
+    #[must_use]
+    pub fn without_file_headers(mut self) -> Self {
+        self.hides_file_headers = true;
         self
     }
 }
@@ -186,17 +209,18 @@ impl<'a> Row<'a> {
         row
     }
 
-    /// The row's numbers in the old and the new file, in columns
-    /// `number_width` wide, a blank after each; empty for no width.
-    fn numbers(&self, number_width: Option<usize>) -> String {
-        let Some(width) = number_width else {
-            return String::new();
-        };
+    /// The row's numbers as `numbers` lays them out, in columns
+    /// `number_width` wide, a blank after each.
+    fn numbers(&self, numbers: DiffNumbers, number_width: usize) -> String {
         let column = |number: Option<usize>| match number {
-            Some(number) => format!("{number:>width$} "),
-            None => " ".repeat(width + 1),
+            Some(number) => format!("{number:>number_width$} "),
+            None => " ".repeat(number_width + 1),
         };
-        column(self.old) + &column(self.new)
+        match numbers {
+            DiffNumbers::Hidden => String::new(),
+            DiffNumbers::Merged => column(self.new.or(self.old)),
+            DiffNumbers::Split => column(self.old) + &column(self.new),
+        }
     }
 
     /// The row as a line in `theme`'s styles behind `numbers`, wrapping
@@ -275,12 +299,15 @@ pub fn render_diff(diff: &str, theme: &Theme, options: DiffOptions) -> Text {
         .flat_map(|row| [row.old, row.new])
         .flatten()
         .max();
-    let number_width = last_number
-        .filter(|_| options.line_numbers)
-        .map(|number| number.to_string().len());
+    let number_width = last_number.map_or(0, |number| number.to_string().len());
+    let numbers = match last_number {
+        Some(_) => options.numbers,
+        None => DiffNumbers::Hidden,
+    };
+    rows.retain(|row| !(options.hides_file_headers && row.kind == RowKind::Header));
     let lines = rows
         .iter()
-        .map(|row| row.line(row.numbers(number_width), theme));
+        .map(|row| row.line(row.numbers(numbers, number_width), theme));
     Text::new(lines.collect())
 }
 
@@ -479,7 +506,7 @@ index 1..2 100644
 
     #[test]
     fn test_line_numbers_follow_each_file_and_leave_headers_alone() {
-        let options = DiffOptions::default().with_line_numbers();
+        let options = DiffOptions::default().with_numbers(DiffNumbers::Split);
         let text = render_diff(DIFF, &Theme::dark(), options);
         assert_eq!(
             rows(&text)[4..],
@@ -496,8 +523,28 @@ index 1..2 100644
     }
 
     #[test]
+    fn test_merged_numbers_count_removed_lines_by_the_old_file() {
+        let options = DiffOptions::default()
+            .with_numbers(DiffNumbers::Merged)
+            .without_file_headers();
+        let text = render_diff(DIFF, &Theme::dark(), options);
+        assert_eq!(
+            rows(&text),
+            [
+                "@@ -9,3 +9,4 @@ fn main() {",
+                " 9  let a = 1;",
+                "10 -let total = sum(a, b);",
+                "10 +let total = product(a, b);",
+                "11 +-- a rule",
+                "12  done",
+                "\\ No newline at end of file",
+            ]
+        );
+    }
+
+    #[test]
     fn test_wrapped_change_goes_on_under_its_own_text() {
-        let options = DiffOptions::default().with_line_numbers();
+        let options = DiffOptions::default().with_numbers(DiffNumbers::Split);
         let text = render_diff("@@ -1 +1 @@\n-one two", &Theme::dark(), options);
         let layout = wrap(&text, 9, WrapMode::Word);
         let last = layout.rows().last().unwrap();
