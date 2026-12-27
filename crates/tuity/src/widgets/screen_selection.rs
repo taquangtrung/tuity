@@ -68,7 +68,10 @@ struct CellSpan {
 pub enum ScreenSelectionResponse {
     /// A press or a drag changed what is selected.
     Changed,
-    /// The input was not for it.
+    /// The button was released after a drag over nothing but blanks: not a
+    /// click, and nothing to copy.
+    Empty,
+    /// The input was not for it, or it was the release that ends a click.
     Ignored,
     /// The button was released over this text, to copy.
     Selected(String),
@@ -251,18 +254,20 @@ impl Widget for ScreenSelection {
                 self.drag_to(cells, press, moved.position);
                 ScreenSelectionResponse::Changed
             }
-            (Input::PointerButton(button), Some(_))
+            (Input::PointerButton(button), Some(press))
                 if button.button == PointerButton::Left && !button.pressed =>
             {
                 let text = self.text(cells);
+                let was_dragged = self.span != Some(press);
                 self.press = None;
                 if text.is_none() {
                     self.span = None;
                 }
-                text.map_or(
-                    ScreenSelectionResponse::Ignored,
-                    ScreenSelectionResponse::Selected,
-                )
+                match text {
+                    Some(text) => ScreenSelectionResponse::Selected(text),
+                    None if was_dragged => ScreenSelectionResponse::Empty,
+                    None => ScreenSelectionResponse::Ignored,
+                }
             }
             // What was selected scrolls or reflows from under it.
             (Input::Wheel(_) | Input::Resized(_), _) if self.span.is_some() => {
@@ -358,6 +363,7 @@ mod tests {
     /// the first column.
     struct Page {
         copied: Vec<String>,
+        last: Option<ScreenSelectionResponse>,
         rows: Vec<&'static str>,
         selection: ScreenSelection,
     }
@@ -366,9 +372,11 @@ mod tests {
         type Message = ();
 
         fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) {
-            if let ScreenSelectionResponse::Selected(text) = self.selection.handle(input, cx) {
-                self.copied.push(text);
+            let response = self.selection.handle(input, cx);
+            if let ScreenSelectionResponse::Selected(text) = &response {
+                self.copied.push(text.clone());
             }
+            self.last = Some(response);
         }
 
         fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
@@ -389,6 +397,7 @@ mod tests {
     fn window(rows: &[&'static str]) -> TestWindow<Page> {
         let page = Page {
             copied: Vec::new(),
+            last: None,
             rows: rows.to_vec(),
             selection: ScreenSelection::new(WidgetId::new("selection")),
         };
@@ -440,6 +449,16 @@ mod tests {
         window.send_input(button(6, 1, false));
         assert_eq!(window.app().copied, ["one"]);
         assert!(!is_marked(&window, 1, 0) && !is_marked(&window, 6, 1));
+    }
+
+    #[test]
+    fn test_drag_over_blanks_is_told_from_a_click() {
+        let mut window = window(&["|a", "|"]);
+        window.drag(Point::new(4, 0), Point::new(8, 0));
+        assert_eq!(window.app().last, Some(ScreenSelectionResponse::Empty));
+        assert_eq!(window.app().selection.cells(), None);
+        window.click(Point::new(4, 0));
+        assert_eq!(window.app().last, Some(ScreenSelectionResponse::Ignored));
     }
 
     #[test]

@@ -115,7 +115,7 @@ fn draw(selection: &mut ScreenSelection, frame: &mut Frame<'_>, theme: &Theme) {
 
 A word is letters, digits, and underscores. For a double click to take a whole path or URL, make the selection with `.words(WordRule::NonBlank)`.
 
-`cells()` returns the first and last cell selected, for an app that maps them to its own text, as to cut from an input.
+A release after a drag over blanks answers `ScreenSelectionResponse::Empty`, so an app does not take it for a click. `cells()` returns the first and last cell selected, for an app that maps them to its own text, as to cut from an input.
 
 It holds places on the screen, not text, so call `clear` when what is under it changes. The wheel and a resize clear it already.
 
