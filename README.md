@@ -87,7 +87,7 @@ Pre-release (0.0.1). The API may change between versions. Minimum supported Rust
 
 ## Platform support
 
-Linux and macOS are the primary targets, and CI, started by hand, runs the tests on Windows too. Windows Terminal has not been checked by hand yet; known gaps will be listed here.
+Linux and macOS are the primary targets. CI runs the tests on Linux for every push and pull request, and on macOS and Windows when started by hand. Windows Terminal has not been checked by hand yet; known gaps will be listed here.
 
 ## License
 
