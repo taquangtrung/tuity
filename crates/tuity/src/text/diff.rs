@@ -583,6 +583,8 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    #[cfg(feature = "syntax")]
+    use crate::style::Color;
     use crate::text::{WrapMode, wrap};
 
     const DIFF: &str = "\
@@ -649,7 +651,8 @@ index 1..2 100644
 -*/ let b = sum(2);
 +let b = product(2);
 ";
-        let theme = Theme::dark();
+        let function = Style::new().fg(Color::Indexed(1));
+        let theme = Theme::dark().with_style(Role::Custom("syntax.function"), function);
         let highlighter = SyntaxHighlighter::new();
         let options = DiffOptions::default();
         let text = render_diff_highlighted(diff, None, &theme, options, &highlighter);
@@ -670,7 +673,6 @@ index 1..2 100644
         );
         let comment = theme.style(Role::Dim).patch(theme.style(Role::RemovedWord));
         assert_eq!(style(6, "*/"), comment, "the old file's comment ends");
-        let function = theme.style(Role::Info);
         let word = function.patch(theme.style(Role::RemovedWord));
         assert_eq!(style(6, "sum"), word, "a changed word keeps its colour");
         let word = function.patch(theme.style(Role::AddedWord));

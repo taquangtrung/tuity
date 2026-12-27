@@ -172,7 +172,7 @@ let text = render_markdown_highlighted(source, 40, &Theme::dark(), &highlighter)
 | Functions, tags, escapes    | `Role::Info`    |
 | Types                       | `Role::Title`   |
 
-Constants, properties, and attributes have colours of their own in the preset themes. `Theme::with_styles` drops those: constants then draw as `Role::Warning`, and the others as plain code.
+Constants, functions, properties, and attributes have colours of their own in the preset themes. `Theme::with_styles` drops those: constants then draw as `Role::Warning`, functions as `Role::Info`, and the others as plain code.
 
 A theme can restyle any highlight name with a custom role named `syntax.` plus the name, such as `Role::Custom("syntax.keyword")`. A style reaches the names under it too, so `syntax.keyword` also styles `syntax.keyword.control` until that has a style of its own. The names:
 

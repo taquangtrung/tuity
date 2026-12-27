@@ -570,6 +570,15 @@ mod tests {
     }
 
     #[test]
+    fn test_presets_colour_functions_apart_from_keywords() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let source = "```rust\nfn go() {}\n```";
+            let color = |part| style_of(source, part, &theme).fg;
+            assert_ne!(color("go"), color("fn"));
+        }
+    }
+
+    #[test]
     fn test_a_python_member_does_not_look_like_a_number() {
         let theme = Theme::dark();
         let source = "```python\nx = i.cost * 2\n```";

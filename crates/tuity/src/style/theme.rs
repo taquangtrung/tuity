@@ -33,7 +33,19 @@ const BLUE: Color = Color::Indexed(4);
 const MAGENTA: Color = Color::Indexed(5);
 const CYAN: Color = Color::Indexed(6);
 const GREY: Color = Color::Indexed(8);
-const BRIGHT_BLUE: Color = Color::Indexed(12);
+
+/// The text colours of the presets no ANSI colour is fit for: those of a
+/// terminal are its own choice, and its yellow and green seldom read on a
+/// light background.
+const DARK_FUNCTION: Color = Color::Indexed(111);
+const DARK_PROPERTY: Color = Color::Indexed(152);
+const LIGHT_CONSTANT: Color = Color::Indexed(125);
+const LIGHT_FUNCTION: Color = Color::Indexed(91);
+const LIGHT_PROPERTY: Color = Color::Indexed(24);
+const LIGHT_SUCCESS: Color = Color::Indexed(28);
+const LIGHT_WARNING: Color = Color::Indexed(94);
+
+/// The backgrounds of selected text.
 const DARK_SELECTION: Color = Color::Indexed(238);
 const LIGHT_SELECTION: Color = Color::Indexed(252);
 
@@ -52,14 +64,16 @@ const LIGHT_REMOVED_WORD: Color = Color::Indexed(217);
 
 /// The styles of highlight names no role tells apart from their neighbours.
 const DARK_SYNTAX: &[(&str, Style)] = &[
-    ("attribute", Style::new().fg(BRIGHT_BLUE)),
+    ("attribute", Style::new().fg(DARK_PROPERTY)),
     ("constant", Style::new().fg(MAGENTA)),
-    ("property", Style::new().fg(BRIGHT_BLUE)),
+    ("function", Style::new().fg(DARK_FUNCTION)),
+    ("property", Style::new().fg(DARK_PROPERTY)),
 ];
 const LIGHT_SYNTAX: &[(&str, Style)] = &[
-    ("attribute", Style::new().fg(CYAN)),
-    ("constant", Style::new().fg(MAGENTA)),
-    ("property", Style::new().fg(CYAN)),
+    ("attribute", Style::new().fg(LIGHT_PROPERTY)),
+    ("constant", Style::new().fg(LIGHT_CONSTANT)),
+    ("function", Style::new().fg(LIGHT_FUNCTION)),
+    ("property", Style::new().fg(LIGHT_PROPERTY)),
 ];
 
 // ========================================================================
@@ -227,10 +241,10 @@ impl Theme {
                 removed: Style::new().bg(LIGHT_REMOVED),
                 removed_word: Style::new().bg(LIGHT_REMOVED_WORD).with(Attributes::BOLD),
                 selection: Style::new().bg(LIGHT_SELECTION),
-                success: Style::new().fg(GREEN),
+                success: Style::new().fg(LIGHT_SUCCESS),
                 text: Style::new(),
                 title: Style::new().with(Attributes::BOLD),
-                warning: Style::new().fg(YELLOW),
+                warning: Style::new().fg(LIGHT_WARNING),
             },
             syntax: LIGHT_SYNTAX,
         }
