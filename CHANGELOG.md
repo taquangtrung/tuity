@@ -50,6 +50,7 @@
 - Add `Toasts`, notices that leave by themselves, and `toasts` on the view tier.
 - Add `Suggest`, suggestions at the caret, and `suggest` on the view tier's text area.
 - Add `caret`, `caret_cell`, and `replace` to `TextArea` and `TextField`.
+- Add `Splitter`, a line dragged to size two panes, and `splitter` on the view tier.
 - Add `Sparkline` and `BarChart`, small charts, and `sparkline` and `bar_chart` on the view tier.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
