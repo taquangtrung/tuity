@@ -57,6 +57,9 @@
 - Add `Image` and `Frame::draw_image`, to draw pictures as cells in any terminal.
 - Draw pictures by the kitty protocol or Sixel with `RunOptions::with_graphics`.
 - Add `Picture`, a picture as large as fits, and `picture` on the view tier.
+- Add `Theme::parse`, to read a theme from a file.
+- Add the themes `catppuccin`, `dracula`, `gruvbox`, `nord`, and `solarized-light`: `Theme::named`.
+- Colour the whole fullscreen app with the background of a theme's `Role::Text`, when it has one.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

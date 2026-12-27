@@ -76,6 +76,7 @@ pub fn picture<A>(image: &Image) -> PictureControl<'_, A> {
 #[cfg(all(test, feature = "testing"))]
 mod tests {
     use crate::geometry::{Point, Rect, Size};
+    use crate::style::{Role, Theme};
     use crate::testing::TreeWindow;
     use crate::view::{App, Element, column, scroll};
 
@@ -88,6 +89,34 @@ mod tests {
         fn view(&self) -> Element<'_, Self> {
             scroll(column([picture(&self.0).into(), picture(&self.1).into()])).id("album")
         }
+    }
+
+    /// A picture, half of it clear, under a theme with a background.
+    struct Painted(Image);
+
+    impl App for Painted {
+        fn view(&self) -> Element<'_, Self> {
+            picture(&self.0).into()
+        }
+
+        fn theme(&self) -> Theme {
+            Theme::named("nord").unwrap()
+        }
+    }
+
+    #[test]
+    fn test_a_background_shows_through_a_picture_and_leaves_it_whole() {
+        let pixels = [[1, 2, 3, 255], [0; 4]].concat();
+        let app = Painted(Image::from_rgba(1, 2, pixels).unwrap());
+        let mut window = TreeWindow::new(app, Size::new(3, 2));
+        let base = Theme::named("nord").unwrap().style(Role::Text).bg;
+        let frame = window.window().frame();
+        let placed = &frame.placements()[0];
+        let cell = frame.get(Point::new(placed.area.x, placed.area.bottom() - 1));
+        assert_eq!(cell, placed.cells.last(), "it counts as uncovered");
+        assert_eq!(cell.unwrap().style.bg, base);
+        let beside = frame.get(Point::new(2, 1)).unwrap();
+        assert_eq!(beside.style.bg, base);
     }
 
     fn square() -> Image {

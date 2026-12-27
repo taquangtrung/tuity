@@ -184,7 +184,7 @@ impl Painter {
         }
         let pieces = pieces_of(back, protocol);
         for piece in &pieces {
-            back.fill(piece.area, Cell::default());
+            back.blank(piece.area);
         }
         let mut out = Vec::new();
         if repaint || pieces != self.shown {

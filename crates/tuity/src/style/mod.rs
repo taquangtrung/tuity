@@ -11,11 +11,13 @@
 
 pub mod link;
 mod theme;
+mod theme_file;
 
 use std::ops::{BitAnd, BitOr, BitOrAssign};
 
 use self::link::LinkId;
 pub use self::theme::{Role, RoleStyles, Theme};
+pub use self::theme_file::{ThemeError, ThemeProblem};
 
 // ========================================================================
 // Constants

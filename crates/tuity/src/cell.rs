@@ -33,6 +33,8 @@ const WIDE_COLUMNS: usize = 2;
 /// the hyperlinks its cells name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CellBuffer {
+    /// The colours a cell blanked later takes.
+    base: Style,
     /// The cells, row after row.
     cells: Vec<Cell>,
     /// The cursor, or `None` when hidden.
@@ -164,6 +166,7 @@ impl CellBuffer {
         Self {
             cells: vec![Cell::default(); size.area()],
             cursor: None,
+            base: Style::new(),
             links: LinkTable::new(),
             placements: Vec::new(),
             size,
@@ -188,6 +191,7 @@ impl CellBuffer {
         self.cursor = None;
         self.links.clear();
         self.placements.clear();
+        self.base = Style::new();
     }
 
     /// Makes every cell blank, hides the cursor, and drops the links.
@@ -196,6 +200,7 @@ impl CellBuffer {
         self.cursor = None;
         self.links.clear();
         self.placements.clear();
+        self.base = Style::new();
     }
 
     /// The cell at `point`, or `None` outside the grid.
@@ -323,6 +328,26 @@ impl CellBuffer {
             whole,
         };
         self.insert_placement(placement);
+    }
+
+    /// Gives every cell the colours of `base` where it has none of its own,
+    /// the clear parts of pictures too.
+    pub(crate) fn set_base(&mut self, base: Style) {
+        self.base = Style {
+            bg: base.bg,
+            fg: base.fg,
+            ..Style::new()
+        };
+        let pictures = self.placements.iter_mut();
+        let drawn = pictures.flat_map(|placement| &mut placement.cells);
+        for cell in self.cells.iter_mut().chain(drawn) {
+            cell.style = self.base.patch(cell.style);
+        }
+    }
+
+    /// Clears `area` to the colours a cell with none of its own has.
+    pub(crate) fn blank(&mut self, area: Rect) {
+        self.fill(area, Cell::styled(' ', self.base));
     }
 
     /// The pictures drawn, in the order they were.

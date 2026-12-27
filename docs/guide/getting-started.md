@@ -94,6 +94,28 @@ let theme = Theme::for_background(TerminalTraits::probe().background);
 
 A terminal that does not say counts as dark. `probe` waits at most a second, and only for the rare terminal that answers nothing at all.
 
+## Themes in files
+
+[`Theme::parse`] reads a theme from text, so an app can be restyled without building it again. Each line is `name = "value"`:
+
+```toml
+base = "nord"                  # the built-in theme the rest changes
+color.sand = "#d0b080"         # a colour to use by name
+accent = "sand bold"
+selection = "on 238"           # one of the 256 colours
+error = "bright-red underline"
+"syntax.keyword" = "sand"      # a custom role
+spinner = ". o O"
+```
+
+A style is a text colour, `on` and a background, and any of `bold`, `dim`, `italic`, `reversed`, `strike`, `hidden`, and `underline`, or its `curly-`, `dashed-`, `dotted-`, and `double-` forms. It replaces the whole style of its role. The roles are the fields of [`RoleStyles`]; a name with a dot in it is a custom role. A mistake is an error that names the line.
+
+[`Theme::named`] gives a built-in theme: `dark` and `light`, which keep the terminal's own background, and `catppuccin`, `dracula`, `gruvbox`, `nord`, and `solarized-light`, which colour the whole screen of a fullscreen app. `Theme::names` lists them, for a settings screen.
+
+[`RoleStyles`]: https://docs.rs/tuity/latest/tuity/style/struct.RoleStyles.html
+[`Theme::named`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.named
+[`Theme::parse`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.parse
+
 ## Pictures
 
 An [`Image`] holds the pixels of a picture, four bytes each. Tuity reads no image files, so decode one with a crate such as `image` and hand over the bytes. Keep the image in the app: a clone shares the pixels, but a new one each frame is sent to the terminal again.

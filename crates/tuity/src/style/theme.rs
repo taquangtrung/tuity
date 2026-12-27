@@ -82,12 +82,11 @@ const LIGHT_SYNTAX: &[(&str, Style)] = &[
 
 /// The styles and spinner frames every widget draws with. Start from a
 /// preset and change it with [`Theme::with_style`] and
-/// [`Theme::with_spinner`]; frames may be built at runtime, as when a theme
-/// is loaded from a file.
+/// [`Theme::with_spinner`], or read one from a file with [`Theme::parse`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
     /// The style of each [`Role::Custom`] the app has set.
-    custom: BTreeMap<&'static str, Style>,
+    custom: BTreeMap<Cow<'static, str>, Style>,
     /// The frames a spinner cycles through.
     spinner: SpinnerFrames,
     /// The style of each role.
@@ -285,10 +284,18 @@ impl Theme {
         match (role, self.styles.get_mut(role)) {
             (_, Some(slot)) => *slot = style,
             (Role::Custom(name), None) => {
-                self.custom.insert(name, style);
+                self.custom.insert(Cow::Borrowed(name), style);
             }
             (_, None) => {}
         }
+        self
+    }
+
+    /// This theme drawing the custom role `name` in `style`, for a name only
+    /// known at runtime.
+    #[must_use]
+    pub(super) fn with_custom_style(mut self, name: Cow<'static, str>, style: Style) -> Self {
+        self.custom.insert(name, style);
         self
     }
 
@@ -322,7 +329,7 @@ impl Theme {
     pub(crate) fn custom_styles_under(
         &self,
         prefix: &'static str,
-    ) -> impl Iterator<Item = (&'static str, Style)> {
+    ) -> impl Iterator<Item = (&str, Style)> {
         let roles = self.custom.iter();
         roles.filter_map(move |(name, style)| Some((name.strip_prefix(prefix)?, *style)))
     }

@@ -335,17 +335,24 @@ impl<A: Application, S: Surface> Driver<A, S> {
 
     /// Draws the app once into a frame `wanted` rows tall.
     fn draw_pass(&mut self, now: Instant, wanted: u16, theme: &Theme) {
-        let scrollback = match self.screen.has_scrollback() {
+        let has_scrollback = self.screen.has_scrollback();
+        let scrollback = match has_scrollback {
             true => Some(&mut self.scrollback),
             false => None,
         };
         let buffer = self.screen.begin_frame(wanted);
         self.focus.begin_frame();
-        let mut frame = Frame::new(buffer, &mut self.overlay, &mut self.focus, now)
+        let mut frame = Frame::new(&mut *buffer, &mut self.overlay, &mut self.focus, now)
             .with_scrollback(scrollback)
             .with_link_style(theme.style(Role::Link));
         self.app.draw(&mut frame, theme);
         frame.finish();
+        let text = theme.style(Role::Text);
+        // Rows in the shell's scrollback keep its background, so an inline
+        // region does too.
+        if text.bg.is_some() && !has_scrollback {
+            buffer.set_base(text);
+        }
         self.focus.end_frame();
     }
 
