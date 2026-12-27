@@ -1,205 +1,205 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 514" width="848" height="514">
 <rect width="848" height="514" rx="8" fill="#1e1e2e"/>
-<g transform="translate(10 10)" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" xml:space="preserve" shape-rendering="crispEdges">
-<text x="0" y="14" textLength="54" fill="#9399b2"> Chat </text>
-<rect x="58" y="0" width="1" height="19" fill="#7f849c"/>
-<text x="63" y="14" textLength="72" fill="#cba6f7" font-weight="bold"> Browse </text>
-<rect x="139" y="0" width="1" height="19" fill="#7f849c"/>
-<text x="144" y="14" textLength="54" fill="#9399b2"> Form </text>
-<rect x="202" y="0" width="1" height="19" fill="#7f849c"/>
-<text x="207" y="14" textLength="72" fill="#9399b2"> Charts </text>
-<rect x="283" y="0" width="1" height="19" fill="#7f849c"/>
-<text x="288" y="14" textLength="54" fill="#9399b2"> Diff </text>
+<g transform="translate(10 10)" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" shape-rendering="crispEdges">
+<text x="0" y="14" textLength="54" fill="#9399b2">&#160;Chat&#160;</text>
+<rect x="58" y="0" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="63" y="14" textLength="72" fill="#cba6f7" font-weight="bold">&#160;Browse&#160;</text>
+<rect x="139" y="0" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="144" y="14" textLength="54" fill="#9399b2">&#160;Form&#160;</text>
+<rect x="202" y="0" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="207" y="14" textLength="72" fill="#9399b2">&#160;Charts&#160;</text>
+<rect x="283" y="0" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="288" y="14" textLength="54" fill="#9399b2">&#160;Diff&#160;</text>
 <text x="0" y="52" textLength="9" fill="#9399b2">▾</text>
 <text x="18" y="52" textLength="27" fill="#cba6f7" font-weight="bold">src</text>
-<rect x="229" y="38" width="1" height="19" fill="#7f849c"/>
-<text x="243" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">Job               </text>
-<rect x="409" y="38" width="1" height="19" fill="#7f849c"/>
-<text x="414" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">State             </text>
-<rect x="580" y="38" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="52" textLength="72" fill="#cdd6f4" font-weight="bold">Took    </text>
-<rect x="661" y="38" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">Branch            </text>
+<rect x="229" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="243" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">Job&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="414" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">State&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="580" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="52" textLength="72" fill="#cdd6f4" font-weight="bold">Took&#160;&#160;&#160;&#160;</text>
+<rect x="661" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">Branch&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="243" y="57" width="585" height="19" fill="#45475a"/>
-<text x="36" y="71" textLength="189" fill="#cdd6f4">main.rs              </text>
-<rect x="229" y="57" width="1" height="19" fill="#7f849c"/>
-<text x="243" y="71" textLength="162" fill="#cdd6f4">build             </text>
-<rect x="409" y="57" width="1" height="19" fill="#7f849c"/>
+<text x="36" y="71" textLength="189" fill="#cdd6f4">main.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="243" y="71" textLength="162" fill="#cdd6f4">build&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="71" textLength="54" fill="#a6e3a1">passed</text>
-<rect x="580" y="57" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="71" textLength="72" fill="#cdd6f4">1m 12s  </text>
-<rect x="661" y="57" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="71" textLength="162" fill="#cdd6f4">main              </text>
+<rect x="580" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="71" textLength="72" fill="#cdd6f4">1m&#160;12s&#160;&#160;</text>
+<rect x="661" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="71" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="18" y="90" textLength="9" fill="#9399b2">▾</text>
 <text x="36" y="90" textLength="54" fill="#cba6f7" font-weight="bold">parser</text>
-<rect x="229" y="76" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="90" textLength="171" fill="#cdd6f4"> test              </text>
-<rect x="409" y="76" width="1" height="19" fill="#7f849c"/>
+<rect x="229" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="90" textLength="171" fill="#cdd6f4">&#160;test&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="90" textLength="54" fill="#a6e3a1">passed</text>
-<rect x="580" y="76" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="90" textLength="72" fill="#cdd6f4">3m 40s  </text>
-<rect x="661" y="76" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="90" textLength="162" fill="#cdd6f4">main              </text>
+<rect x="580" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="90" textLength="72" fill="#cdd6f4">3m&#160;40s&#160;&#160;</text>
+<rect x="661" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="90" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="0" y="95" width="216" height="19" fill="#45475a"/>
-<text x="54" y="109" textLength="162" fill="#cdd6f4">lexer.rs          </text>
-<rect x="229" y="95" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="109" textLength="171" fill="#cdd6f4"> lint              </text>
-<rect x="409" y="95" width="1" height="19" fill="#7f849c"/>
+<text x="54" y="109" textLength="162" fill="#cdd6f4">lexer.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="109" textLength="171" fill="#cdd6f4">&#160;lint&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="109" textLength="54" fill="#f38ba8">failed</text>
-<rect x="580" y="95" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="109" textLength="72" fill="#cdd6f4">0m 18s  </text>
-<rect x="661" y="95" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="109" textLength="162" fill="#cdd6f4">parser            </text>
-<text x="54" y="128" textLength="171" fill="#cdd6f4">mod.rs             </text>
-<rect x="229" y="114" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="128" textLength="171" fill="#cdd6f4"> docs              </text>
-<rect x="409" y="114" width="1" height="19" fill="#7f849c"/>
+<rect x="580" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="109" textLength="72" fill="#cdd6f4">0m&#160;18s&#160;&#160;</text>
+<rect x="661" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="109" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="54" y="128" textLength="171" fill="#cdd6f4">mod.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="128" textLength="171" fill="#cdd6f4">&#160;docs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="128" textLength="54" fill="#a6e3a1">passed</text>
-<rect x="580" y="114" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="128" textLength="72" fill="#cdd6f4">0m 51s  </text>
-<rect x="661" y="114" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="128" textLength="162" fill="#cdd6f4">main              </text>
-<text x="36" y="147" textLength="189" fill="#cdd6f4">render.rs            </text>
-<rect x="229" y="133" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="147" textLength="171" fill="#cdd6f4"> bench             </text>
-<rect x="409" y="133" width="1" height="19" fill="#7f849c"/>
+<rect x="580" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="128" textLength="72" fill="#cdd6f4">0m&#160;51s&#160;&#160;</text>
+<rect x="661" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="128" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="36" y="147" textLength="189" fill="#cdd6f4">render.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="147" textLength="171" fill="#cdd6f4">&#160;bench&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="147" textLength="63" fill="#94e2d5">running</text>
-<rect x="580" y="133" width="1" height="19" fill="#7f849c"/>
-<text x="585" y="147" textLength="72" fill="#cdd6f4">2m 05s  </text>
-<rect x="661" y="133" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="147" textLength="162" fill="#cdd6f4">parser            </text>
+<rect x="580" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="147" textLength="72" fill="#cdd6f4">2m&#160;05s&#160;&#160;</text>
+<rect x="661" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="147" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="0" y="166" textLength="9" fill="#9399b2">▸</text>
 <text x="18" y="166" textLength="45" fill="#cba6f7" font-weight="bold">tests</text>
-<rect x="229" y="152" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="166" textLength="171" fill="#cdd6f4"> release           </text>
-<rect x="409" y="152" width="1" height="19" fill="#7f849c"/>
-<text x="414" y="166" textLength="162" fill="#cdd6f4">waiting           </text>
-<rect x="580" y="152" width="1" height="19" fill="#7f849c"/>
-<rect x="661" y="152" width="1" height="19" fill="#7f849c"/>
-<text x="666" y="166" textLength="162" fill="#cdd6f4">main              </text>
-<text x="18" y="185" textLength="108" fill="#cdd6f4">Cargo.toml  </text>
-<rect x="130" y="180" width="5" height="1" fill="#7f849c"/>
-<rect x="130" y="180" width="1" height="10" fill="#7f849c"/>
-<rect x="135" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="144" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="153" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="162" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="171" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="180" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="189" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="198" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="207" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="216" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="225" y="180" width="9" height="1" fill="#7f849c"/>
-<rect x="234" y="180" width="5" height="1" fill="#7f849c"/>
-<rect x="238" y="180" width="1" height="10" fill="#7f849c"/>
+<rect x="229" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="166" textLength="171" fill="#cdd6f4">&#160;release&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="409" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="414" y="166" textLength="162" fill="#cdd6f4">waiting&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="580" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="661" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="666" y="166" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="18" y="185" textLength="108" fill="#cdd6f4">Cargo.toml&#160;&#160;</text>
+<rect x="130" y="180" width="5" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="130" y="180" width="1" height="10" fill="#7f849c" shape-rendering="auto"/>
+<rect x="135" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="144" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="153" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="162" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="171" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="180" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="189" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="198" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="207" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="216" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="225" y="180" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="234" y="180" width="5" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="238" y="180" width="1" height="10" fill="#7f849c" shape-rendering="auto"/>
 <rect x="135" y="190" width="99" height="19" fill="#45475a"/>
-<text x="18" y="204" textLength="108" fill="#cdd6f4">LICENSE     </text>
-<rect x="130" y="190" width="1" height="19" fill="#7f849c"/>
-<text x="135" y="204" textLength="63" fill="#cdd6f4"> Open  </text>
+<text x="18" y="204" textLength="108" fill="#cdd6f4">LICENSE&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="130" y="190" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="135" y="204" textLength="63" fill="#cdd6f4">&#160;Open&#160;&#160;</text>
 <text x="198" y="204" textLength="27" fill="#9399b2">RET</text>
-<rect x="238" y="190" width="1" height="19" fill="#7f849c"/>
-<text x="18" y="223" textLength="108" fill="#cdd6f4">README.md   </text>
-<rect x="130" y="209" width="1" height="19" fill="#7f849c"/>
-<text x="135" y="223" textLength="81" fill="#cdd6f4"> Rename  </text>
+<rect x="238" y="190" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="18" y="223" textLength="108" fill="#cdd6f4">README.md&#160;&#160;&#160;</text>
+<rect x="130" y="209" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="135" y="223" textLength="81" fill="#cdd6f4">&#160;Rename&#160;&#160;</text>
 <text x="216" y="223" textLength="9" fill="#9399b2">r</text>
-<rect x="238" y="209" width="1" height="19" fill="#7f849c"/>
-<rect x="243" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="252" y="218" width="9" height="1" fill="#7f849c"/>
+<rect x="238" y="209" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="243" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="252" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
 <text x="270" y="223" textLength="72" fill="#cdd6f4">Commands</text>
-<rect x="351" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="360" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="369" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="378" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="387" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="396" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="405" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="414" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="423" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="432" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="441" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="450" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="459" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="468" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="477" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="486" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="495" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="504" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="513" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="522" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="531" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="540" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="549" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="558" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="567" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="576" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="585" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="594" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="603" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="612" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="621" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="630" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="639" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="648" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="657" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="666" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="675" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="684" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="693" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="702" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="711" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="720" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="729" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="738" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="747" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="756" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="765" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="774" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="783" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="792" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="801" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="810" y="218" width="9" height="1" fill="#7f849c"/>
-<rect x="819" y="218" width="9" height="1" fill="#7f849c"/>
+<rect x="351" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="360" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="369" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="378" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="387" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="396" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="405" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="414" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="423" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="432" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="441" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="450" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="459" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="468" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="477" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="486" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="495" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="504" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="513" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="522" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="531" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="540" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="549" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="558" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="567" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="576" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="585" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="594" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="603" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="612" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="621" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="630" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="639" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="648" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="657" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="666" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="675" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="684" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="693" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="702" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="711" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="720" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="729" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="738" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="747" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="756" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="765" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="774" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="783" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="792" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="801" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="810" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="819" y="218" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
 <rect x="243" y="228" width="585" height="19" fill="#45475a"/>
-<rect x="130" y="228" width="1" height="19" fill="#7f849c"/>
+<rect x="130" y="228" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="144" y="242" textLength="45" fill="#7f849c">Paste</text>
-<rect x="238" y="228" width="1" height="19" fill="#7f849c"/>
-<text x="243" y="242" textLength="585" fill="#cdd6f4">Open file                                                        </text>
-<rect x="130" y="247" width="1" height="19" fill="#7f849c"/>
-<text x="135" y="261" textLength="81" fill="#cdd6f4"> Delete  </text>
+<rect x="238" y="228" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="243" y="242" textLength="585" fill="#cdd6f4">Open&#160;file&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="130" y="247" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="135" y="261" textLength="81" fill="#cdd6f4">&#160;Delete&#160;&#160;</text>
 <text x="216" y="261" textLength="9" fill="#9399b2">d</text>
-<rect x="238" y="247" width="1" height="19" fill="#7f849c"/>
-<text x="243" y="261" textLength="585" fill="#cdd6f4">Open recent                                                      </text>
-<rect x="130" y="275" width="5" height="1" fill="#7f849c"/>
-<rect x="130" y="266" width="1" height="10" fill="#7f849c"/>
-<rect x="135" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="144" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="153" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="162" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="171" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="180" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="189" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="198" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="207" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="216" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="225" y="275" width="9" height="1" fill="#7f849c"/>
-<rect x="234" y="275" width="5" height="1" fill="#7f849c"/>
-<rect x="238" y="266" width="1" height="10" fill="#7f849c"/>
-<text x="243" y="280" textLength="585" fill="#cdd6f4">Close tab                                                        </text>
-<rect x="229" y="285" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="299" textLength="594" fill="#cdd6f4"> Split pane                                                       </text>
-<rect x="229" y="304" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="318" textLength="594" fill="#cdd6f4"> Switch theme                                                     </text>
-<rect x="229" y="323" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="337" textLength="594" fill="#cdd6f4"> Copy path                                                        </text>
-<rect x="229" y="342" width="1" height="19" fill="#7f849c"/>
-<text x="234" y="356" textLength="594" fill="#cdd6f4"> Reopen closed tab                                                </text>
-<rect x="229" y="361" width="1" height="19" fill="#7f849c"/>
-<rect x="229" y="380" width="1" height="19" fill="#7f849c"/>
-<rect x="229" y="399" width="1" height="19" fill="#7f849c"/>
-<rect x="229" y="418" width="1" height="19" fill="#7f849c"/>
-<rect x="229" y="437" width="1" height="19" fill="#7f849c"/>
-<text x="0" y="489" textLength="198" fill="#9399b2">F1 to F5 turn the page</text>
+<rect x="238" y="247" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="243" y="261" textLength="585" fill="#cdd6f4">Open&#160;recent&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="130" y="275" width="5" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="130" y="266" width="1" height="10" fill="#7f849c" shape-rendering="auto"/>
+<rect x="135" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="144" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="153" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="162" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="171" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="180" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="189" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="198" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="207" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="216" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="225" y="275" width="9" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="234" y="275" width="5" height="1" fill="#7f849c" shape-rendering="auto"/>
+<rect x="238" y="266" width="1" height="10" fill="#7f849c" shape-rendering="auto"/>
+<text x="243" y="280" textLength="585" fill="#cdd6f4">Close&#160;tab&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="285" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="299" textLength="594" fill="#cdd6f4">&#160;Split&#160;pane&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="304" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="318" textLength="594" fill="#cdd6f4">&#160;Switch&#160;theme&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="323" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="337" textLength="594" fill="#cdd6f4">&#160;Copy&#160;path&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="342" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="234" y="356" textLength="594" fill="#cdd6f4">&#160;Reopen&#160;closed&#160;tab&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<rect x="229" y="361" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="229" y="380" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="229" y="399" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="229" y="418" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<rect x="229" y="437" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="0" y="489" textLength="198" fill="#9399b2">F1&#160;to&#160;F5&#160;turn&#160;the&#160;page</text>
 <text x="738" y="489" textLength="90" fill="#cba6f7" font-weight="bold">catppuccin</text>
 </g>
 </svg>

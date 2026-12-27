@@ -29,6 +29,9 @@ const FONTS: &str = "ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mon
 const MARGIN: usize = 10;
 const RADIUS: usize = 8;
 
+/// A blank that is drawn wherever it stands.
+const NO_BREAK_BLANK: &str = "&#160;";
+
 /// How strongly dim text is drawn.
 const DIM_OPACITY: &str = "0.65";
 
@@ -105,6 +108,16 @@ impl Picture {
         writeln!(
             self.out,
             r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{fill}"/>"#
+        )
+    }
+
+    /// Writes the thin rectangle from `x`, `y`, smoothed so it is not lost
+    /// when the picture is shown smaller.
+    fn line(&mut self, x: usize, y: usize, width: usize, height: usize, fill: Rgb) -> fmt::Result {
+        let fill = hex(fill);
+        writeln!(
+            self.out,
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{fill}" shape-rendering="auto"/>"#
         )
     }
 
@@ -229,12 +242,12 @@ impl Picture {
             if left || right {
                 let start = if left { x } else { middle_x };
                 let end = if right { x + CELL_WIDTH } else { middle_x + 1 };
-                self.rect(start, middle_y, end - start, 1, fill)?;
+                self.line(start, middle_y, end - start, 1, fill)?;
             }
             if up || down {
                 let start = if up { y } else { middle_y };
                 let end = if down { y + CELL_HEIGHT } else { middle_y + 1 };
-                self.rect(middle_x, start, 1, end - start, fill)?;
+                self.line(middle_x, start, 1, end - start, fill)?;
             }
         } else {
             return Ok(false);
@@ -276,7 +289,7 @@ fn write_frame(picture: &mut Picture, frame: &CellBuffer) -> fmt::Result {
     )?;
     writeln!(
         picture.out,
-        r#"<g transform="translate({MARGIN} {MARGIN})" font-family="{FONTS}" font-size="{FONT_SIZE}" xml:space="preserve" shape-rendering="crispEdges">"#
+        r#"<g transform="translate({MARGIN} {MARGIN})" font-family="{FONTS}" font-size="{FONT_SIZE}" shape-rendering="crispEdges">"#
     )?;
     for row in 0..size.height {
         let y = usize::from(row) * CELL_HEIGHT;
@@ -315,11 +328,13 @@ fn hex(color: Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
 }
 
-/// `text` with the characters that mean something to XML written out.
+/// `text` with the characters that mean something to XML written out, and
+/// blanks as ones browsers never drop, which would stretch the rest.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace(' ', NO_BREAK_BLANK)
 }
 
 // ========================================================================
@@ -345,10 +360,13 @@ mod tests {
     }
 
     #[test]
-    fn test_text_is_written_in_runs_with_its_marks_escaped() {
+    fn test_text_is_written_in_runs_with_marks_and_blanks_escaped() {
         let drawn = draw("a < b & c", Style::new());
         assert_eq!(drawn.len(), 1, "{drawn:?}");
-        assert!(drawn[0].contains(">a &lt; b &amp; c"), "{drawn:?}");
+        assert!(
+            drawn[0].contains(">a&#160;&lt;&#160;b&#160;&amp;&#160;c"),
+            "{drawn:?}"
+        );
     }
 
     #[test]
