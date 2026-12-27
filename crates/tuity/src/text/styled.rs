@@ -128,6 +128,19 @@ impl Line {
         self
     }
 
+    /// This line with `outer` ahead of the prefix it has, as for an indent
+    /// before a gutter.
+    #[must_use]
+    pub fn with_outer_prefix(self, outer: Prefix) -> Self {
+        let inner = self.prefix.clone().map(Arc::unwrap_or_clone);
+        let Prefix { first, rest } = inner.unwrap_or_default();
+        let joined = |outer: Vec<Span>, inner| outer.into_iter().chain(inner).collect();
+        self.with_prefix(Prefix::new(
+            joined(outer.first, first),
+            joined(outer.rest, rest),
+        ))
+    }
+
     /// The width in cells on one row, its prefix included.
     pub fn width(&self) -> usize {
         let spans = self.prefix_spans(true).iter().chain(&self.spans);

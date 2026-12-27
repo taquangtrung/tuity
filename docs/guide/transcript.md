@@ -169,7 +169,7 @@ let text = Text::new(vec![
 assert_eq!(text.plain(), "cargo test");
 ```
 
-Neither is copied or found by a search. A drag that starts on a prefix selects from the start of the row beside it.
+Neither is copied or found by a search. A drag that starts on a prefix selects from the start of the row beside it. To put one prefix ahead of another, such as an indent before a gutter, use `with_outer_prefix`.
 
 ## Hyperlinks
 

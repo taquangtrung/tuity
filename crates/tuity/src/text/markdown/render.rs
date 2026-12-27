@@ -661,14 +661,10 @@ impl<'t> Renderer<'t> {
     fn emit_line(&mut self, mut line: Line) {
         self.emit_gap();
         let (mut first, marker) = self.take_prefix();
-        let mut rest = self.prefix(self.containers.len());
-        match line.prefix.take().map(Arc::unwrap_or_clone) {
-            Some(own) => {
-                first.extend(marker);
-                first.extend(own.first);
-                rest.extend(own.rest);
-            }
-            None => {
+        let rest = self.prefix(self.containers.len());
+        match line.prefix.is_some() {
+            true => first.extend(marker),
+            false => {
                 line.spans.splice(0..0, marker);
             }
         }
@@ -735,11 +731,11 @@ impl<'t> Renderer<'t> {
         u16::try_from(room).unwrap_or(u16::MAX).max(MIN_RULE_WIDTH)
     }
 
-    /// Adds `line` behind `prefix`, over the body text style.
+    /// Adds `line` with `prefix` ahead of its own, over the body text style.
     fn push_line(&mut self, line: Line, prefix: Prefix) {
         let mut line = line.with_style(self.theme.style(Role::Text));
         if !(prefix.first.is_empty() && prefix.rest.is_empty()) {
-            line = line.with_prefix(prefix);
+            line = line.with_outer_prefix(prefix);
         }
         self.lines.push(line);
     }
