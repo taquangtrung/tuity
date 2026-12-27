@@ -64,6 +64,7 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 - **Rebindable keys.** Each stock widget runs its keys through a `Keymap` the app can change: rebind, unbind, or bind a sequence such as `g g`.
 - **Hyperlinks.** A span can carry a URL, drawn as a sanitised OSC 8 link; a click reports it through `Transcript::link_at`, and the app decides what to open.
 - **Markdown.** With the `markdown` feature, `render_markdown` renders a model's Markdown into a transcript block: headings, lists, quotes, code, tables, and links, with list and quote rows wrapped under their markers; `MarkdownLog` holds streamed replies as a transcript source, each Markdown block its own transcript block, so a token rebuilds only the last ones. With the `syntax` feature, code blocks are highlighted by the language their fence names.
+- **Diffs.** `render_diff` shows a unified diff on bands to the right edge, with the changed words marked and optional line numbers.
 - **Scroll containers.** On the view tier, `scroll(child)` shows a slice of a tall or wide child, scrolled by the wheel and the Page keys, and Tab scrolls the focused control into view.
 - **Inline viewport.** An app can draw below the prompt and commit finished rows to the terminal's own scrollback.
 - **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`.

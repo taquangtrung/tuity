@@ -35,6 +35,17 @@ const GREY: Color = Color::Indexed(8);
 const DARK_SELECTION: Color = Color::Indexed(238);
 const LIGHT_SELECTION: Color = Color::Indexed(252);
 
+/// The backgrounds of changed lines and changed words, chosen so the
+/// terminal's own text colour reads on each.
+const DARK_ADDED: Color = Color::Indexed(22);
+const DARK_ADDED_WORD: Color = Color::Indexed(28);
+const DARK_REMOVED: Color = Color::Indexed(52);
+const DARK_REMOVED_WORD: Color = Color::Indexed(88);
+const LIGHT_ADDED: Color = Color::Indexed(194);
+const LIGHT_ADDED_WORD: Color = Color::Indexed(157);
+const LIGHT_REMOVED: Color = Color::Indexed(224);
+const LIGHT_REMOVED_WORD: Color = Color::Indexed(217);
+
 // ========================================================================
 // Data Structures
 // ========================================================================
@@ -63,6 +74,10 @@ type SpinnerFrames = Cow<'static, [Cow<'static, str>]>;
 pub struct RoleStyles {
     /// [`Role::Accent`].
     pub accent: Style,
+    /// [`Role::Added`].
+    pub added: Style,
+    /// [`Role::AddedWord`].
+    pub added_word: Style,
     /// [`Role::Border`].
     pub border: Style,
     /// [`Role::Dim`].
@@ -77,6 +92,10 @@ pub struct RoleStyles {
     pub link: Style,
     /// [`Role::Placeholder`].
     pub placeholder: Style,
+    /// [`Role::Removed`].
+    pub removed: Style,
+    /// [`Role::RemovedWord`].
+    pub removed_word: Style,
     /// [`Role::Selection`].
     pub selection: Style,
     /// [`Role::Success`].
@@ -95,9 +114,13 @@ pub struct RoleStyles {
 pub enum Role {
     /// What draws the eye: a match, the cursor row, a key hint.
     Accent,
+    /// Lines a diff adds, laid under their text.
+    Added,
+    /// The words changed in a line a diff adds.
+    AddedWord,
     /// Borders and rules.
     Border,
-    /// A part the app names itself, as `Role::Custom("diff.added")`, set
+    /// A part the app names itself, as `Role::Custom("chat.prompt")`, set
     /// with [`Theme::with_style`]; drawn as [`Role::Text`] until set.
     Custom(&'static str),
     /// De-emphasized text.
@@ -112,6 +135,10 @@ pub enum Role {
     Link,
     /// Hint text standing in for an empty field's value.
     Placeholder,
+    /// Lines a diff removes, laid under their text.
+    Removed,
+    /// The words changed in a line a diff removes.
+    RemovedWord,
     /// Selected text and rows, laid over their own style.
     Selection,
     /// Good news: a passed check, a finished task.
@@ -136,6 +163,8 @@ impl Theme {
             spinner: Cow::Borrowed(BRAILLE_SPINNER),
             styles: RoleStyles {
                 accent: Style::new().fg(CYAN).with(Attributes::BOLD),
+                added: Style::new().bg(DARK_ADDED),
+                added_word: Style::new().bg(DARK_ADDED_WORD).with(Attributes::BOLD),
                 border: Style::new().fg(GREY),
                 dim: Style::new().with(Attributes::DIM),
                 disabled: Style::new().fg(GREY),
@@ -143,6 +172,8 @@ impl Theme {
                 info: Style::new().fg(CYAN),
                 link: Style::new().fg(CYAN).underlined(UnderlineStyle::Single),
                 placeholder: Style::new().fg(GREY).with(Attributes::ITALIC),
+                removed: Style::new().bg(DARK_REMOVED),
+                removed_word: Style::new().bg(DARK_REMOVED_WORD).with(Attributes::BOLD),
                 selection: Style::new().bg(DARK_SELECTION),
                 success: Style::new().fg(GREEN),
                 text: Style::new(),
@@ -159,6 +190,8 @@ impl Theme {
             spinner: Cow::Borrowed(BRAILLE_SPINNER),
             styles: RoleStyles {
                 accent: Style::new().fg(BLUE).with(Attributes::BOLD),
+                added: Style::new().bg(LIGHT_ADDED),
+                added_word: Style::new().bg(LIGHT_ADDED_WORD).with(Attributes::BOLD),
                 border: Style::new().fg(GREY),
                 dim: Style::new().with(Attributes::DIM),
                 disabled: Style::new().fg(GREY),
@@ -166,6 +199,8 @@ impl Theme {
                 info: Style::new().fg(BLUE),
                 link: Style::new().fg(BLUE).underlined(UnderlineStyle::Single),
                 placeholder: Style::new().fg(GREY).with(Attributes::ITALIC),
+                removed: Style::new().bg(LIGHT_REMOVED),
+                removed_word: Style::new().bg(LIGHT_REMOVED_WORD).with(Attributes::BOLD),
                 selection: Style::new().bg(LIGHT_SELECTION),
                 success: Style::new().fg(GREEN),
                 text: Style::new(),
@@ -248,6 +283,8 @@ impl RoleStyles {
     pub const fn get(&self, role: Role) -> Option<&Style> {
         let style = match role {
             Role::Accent => &self.accent,
+            Role::Added => &self.added,
+            Role::AddedWord => &self.added_word,
             Role::Border => &self.border,
             Role::Dim => &self.dim,
             Role::Disabled => &self.disabled,
@@ -255,6 +292,8 @@ impl RoleStyles {
             Role::Info => &self.info,
             Role::Link => &self.link,
             Role::Placeholder => &self.placeholder,
+            Role::Removed => &self.removed,
+            Role::RemovedWord => &self.removed_word,
             Role::Selection => &self.selection,
             Role::Success => &self.success,
             Role::Text => &self.text,
@@ -270,6 +309,8 @@ impl RoleStyles {
     pub const fn get_mut(&mut self, role: Role) -> Option<&mut Style> {
         let style = match role {
             Role::Accent => &mut self.accent,
+            Role::Added => &mut self.added,
+            Role::AddedWord => &mut self.added_word,
             Role::Border => &mut self.border,
             Role::Dim => &mut self.dim,
             Role::Disabled => &mut self.disabled,
@@ -277,6 +318,8 @@ impl RoleStyles {
             Role::Info => &mut self.info,
             Role::Link => &mut self.link,
             Role::Placeholder => &mut self.placeholder,
+            Role::Removed => &mut self.removed,
+            Role::RemovedWord => &mut self.removed_word,
             Role::Selection => &mut self.selection,
             Role::Success => &mut self.success,
             Role::Text => &mut self.text,

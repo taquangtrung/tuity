@@ -11,6 +11,8 @@
 - Add `EventCx::last_frame`, the cells on screen while an input is handled.
 - Add `Driver::push`, to queue an effect from outside a handler.
 - Add `Line::with_fill`, to paint a line's rows to the right edge.
+- Add `render_diff`, a unified diff on bands with the changed words marked.
+- Add the roles `Added`, `AddedWord`, `Removed`, and `RemovedWord`.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 
 ## [0.0.1] - 2026-12-22

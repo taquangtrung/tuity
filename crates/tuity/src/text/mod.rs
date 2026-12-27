@@ -1,9 +1,10 @@
 //! Text for the terminal: widths per grapheme cluster, styled spans and
-//! lines, sanitizing, ANSI SGR input, Markdown with the `markdown` feature
+//! lines, sanitizing, ANSI SGR input, diffs, Markdown with the `markdown` feature
 //! and code highlighting with `syntax`, wrapping, and the layout cache.
 
 mod ansi;
 mod cache;
+mod diff;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod sanitize;
@@ -15,6 +16,7 @@ mod wrap;
 
 pub use ansi::parse_ansi;
 pub use cache::{BlockId, CachedBlock, LayoutCache, Version};
+pub use diff::{DiffOptions, render_diff};
 #[cfg(feature = "syntax")]
 pub use markdown::render_markdown_highlighted;
 #[cfg(feature = "markdown")]

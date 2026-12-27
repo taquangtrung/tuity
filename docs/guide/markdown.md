@@ -59,6 +59,29 @@ Each element draws in a theme role:
 | List markers                         | `Role::Accent` |
 | Quote bars, rules, and table borders | `Role::Border` |
 
+## Diffs
+
+`render_diff(diff, theme, options)` renders a unified diff, as `git diff` writes it, and needs no feature. Added and removed lines sit on bands to the right edge, and in a line changed only in part the changed words stand out:
+
+```rust
+use tuity::style::Theme;
+use tuity::text::{DiffOptions, render_diff};
+
+let diff = "@@ -7 +7 @@\n-let total = sum(a, b);\n+let total = product(a, b);\n";
+let options = DiffOptions::default().with_line_numbers();
+let text = render_diff(diff, &Theme::dark(), options);
+assert_eq!(text.lines[2].plain(), "  7 +let total = product(a, b);");
+```
+
+| Element              | Role                                 |
+|----------------------|--------------------------------------|
+| Added lines, words   | `Role::Added`, `Role::AddedWord`     |
+| Removed lines, words | `Role::Removed`, `Role::RemovedWord` |
+| Hunk headers         | `Role::Info`                         |
+| File headers, notes  | `Role::Dim`                          |
+
+To put a band behind a line of your own, give it the same style under its text and after it: `line.with_style(band).with_fill(band)`.
+
 ## Highlighting code
 
 With the `syntax` feature, `SyntaxHighlighter` highlights a code block by the language its fence names. The name can be an id, an alias, or a file extension, so `rust`, `Rust`, and `rs` all work. The highlighter holds the grammars bundled with [syntactic](https://crates.io/crates/syntactic). Creating one is cheap, but it compiles each grammar the first time a block in that language is highlighted and keeps it, so create one per app and share it:
