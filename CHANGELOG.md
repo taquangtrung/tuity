@@ -12,7 +12,8 @@
 - Add `Driver::push`, to queue an effect from outside a handler.
 - Add `Line::with_fill`, to paint a line's rows to the right edge.
 - Add `render_diff`, a unified diff on bands with the changed words marked.
-- Add the roles `Added`, `AddedWord`, `Removed`, and `RemovedWord`.
+- Add framed code blocks to Markdown: `MarkdownOptions`, `render_markdown_with`, and `MarkdownLog::with_framed_code`.
+- Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 
 ## [0.0.1] - 2026-12-22

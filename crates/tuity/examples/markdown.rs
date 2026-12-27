@@ -1,7 +1,7 @@
 //! A [`Transcript`] of Markdown replies streamed from a thread through a `Waker` into a
 //! [`MarkdownLog`]: headings, lists, quotes, code, tables, and links. The log shows each
 //! top-level Markdown block as its own transcript block, so a token rebuilds only the blocks it
-//! may change, however long the reply. With the `syntax` feature, code blocks are highlighted by
+//! may change, however long the reply. Code is framed, and a diff shown on bands. With the `syntax` feature, code blocks are highlighted by
 //! the language their fence names. Resize to see lists and quotes wrap under their markers; `q`
 //! or `C-c` quits. `cargo run --example markdown --features syntax`.
 
@@ -37,7 +37,8 @@ const REPLIES: [&str; 3] = [
     "# Plan\n\nTwo steps, **in order**:\n\n1. Read `src/main.rs`.\n2. Add a test for the parser, \
      then run it with `cargo test`.\n\n> The parser must never panic, whatever the input.",
     "Here is the change:\n\n```rust\nfn parse(input: &str) -> Option<u32> {\n    \
-     input.trim().parse().ok()\n}\n```\n\n- [x] parser\n- [ ] docs",
+     input.trim().parse().ok()\n}\n```\n\n```diff\n-    input.parse().ok()\n+    \
+     input.trim().parse().ok()\n```\n\n- [x] parser\n- [ ] docs",
     "| step | status |\n|------|:------:|\n| read | done |\n| test | open |\n\nSee \
      [the guide](https://github.com/taquangtrung/tuity) for more.",
 ];
@@ -118,9 +119,9 @@ fn stream_replies(waker: Waker<Streamed>) {
     }
 }
 
-/// An empty log, highlighting code with the `syntax` feature.
+/// An empty log that frames code, highlighting it with the `syntax` feature.
 fn new_log() -> MarkdownLog {
-    let log = MarkdownLog::new();
+    let log = MarkdownLog::new().with_framed_code();
     #[cfg(feature = "syntax")]
     let log = log.with_highlighter(Arc::new(SyntaxHighlighter::new()));
     log

@@ -35,14 +35,16 @@ const GREY: Color = Color::Indexed(8);
 const DARK_SELECTION: Color = Color::Indexed(238);
 const LIGHT_SELECTION: Color = Color::Indexed(252);
 
-/// The backgrounds of changed lines and changed words, chosen so the
+/// The backgrounds of changed lines, changed words, and code, chosen so the
 /// terminal's own text colour reads on each.
 const DARK_ADDED: Color = Color::Indexed(22);
 const DARK_ADDED_WORD: Color = Color::Indexed(28);
+const DARK_CODE: Color = Color::Indexed(235);
 const DARK_REMOVED: Color = Color::Indexed(52);
 const DARK_REMOVED_WORD: Color = Color::Indexed(88);
 const LIGHT_ADDED: Color = Color::Indexed(194);
 const LIGHT_ADDED_WORD: Color = Color::Indexed(157);
+const LIGHT_CODE: Color = Color::Indexed(255);
 const LIGHT_REMOVED: Color = Color::Indexed(224);
 const LIGHT_REMOVED_WORD: Color = Color::Indexed(217);
 
@@ -80,6 +82,8 @@ pub struct RoleStyles {
     pub added_word: Style,
     /// [`Role::Border`].
     pub border: Style,
+    /// [`Role::CodeBlock`].
+    pub code_block: Style,
     /// [`Role::Dim`].
     pub dim: Style,
     /// [`Role::Disabled`].
@@ -120,6 +124,8 @@ pub enum Role {
     AddedWord,
     /// Borders and rules.
     Border,
+    /// What framed code sits on, laid under its own styles.
+    CodeBlock,
     /// A part the app names itself, as `Role::Custom("chat.prompt")`, set
     /// with [`Theme::with_style`]; drawn as [`Role::Text`] until set.
     Custom(&'static str),
@@ -166,6 +172,7 @@ impl Theme {
                 added: Style::new().bg(DARK_ADDED),
                 added_word: Style::new().bg(DARK_ADDED_WORD).with(Attributes::BOLD),
                 border: Style::new().fg(GREY),
+                code_block: Style::new().bg(DARK_CODE),
                 dim: Style::new().with(Attributes::DIM),
                 disabled: Style::new().fg(GREY),
                 error: Style::new().fg(RED),
@@ -193,6 +200,7 @@ impl Theme {
                 added: Style::new().bg(LIGHT_ADDED),
                 added_word: Style::new().bg(LIGHT_ADDED_WORD).with(Attributes::BOLD),
                 border: Style::new().fg(GREY),
+                code_block: Style::new().bg(LIGHT_CODE),
                 dim: Style::new().with(Attributes::DIM),
                 disabled: Style::new().fg(GREY),
                 error: Style::new().fg(RED),
@@ -286,6 +294,7 @@ impl RoleStyles {
             Role::Added => &self.added,
             Role::AddedWord => &self.added_word,
             Role::Border => &self.border,
+            Role::CodeBlock => &self.code_block,
             Role::Dim => &self.dim,
             Role::Disabled => &self.disabled,
             Role::Error => &self.error,
@@ -312,6 +321,7 @@ impl RoleStyles {
             Role::Added => &mut self.added,
             Role::AddedWord => &mut self.added_word,
             Role::Border => &mut self.border,
+            Role::CodeBlock => &mut self.code_block,
             Role::Dim => &mut self.dim,
             Role::Disabled => &mut self.disabled,
             Role::Error => &mut self.error,

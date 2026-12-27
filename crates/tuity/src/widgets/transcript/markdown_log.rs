@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use crate::style::Theme;
-use crate::text::{BlockId, MarkdownBlocks, Text, Version, render_markdown};
 #[cfg(feature = "syntax")]
-use crate::text::{SyntaxHighlighter, render_markdown_highlighted};
+use crate::text::SyntaxHighlighter;
+use crate::text::{BlockId, MarkdownBlocks, MarkdownOptions, Text, Version, render_markdown_with};
 
 use super::source::TranscriptSource;
 
@@ -32,9 +32,8 @@ const BLOCK_GAP: u16 = 1;
 /// O(log replies), however long the log.
 #[derive(Clone, Debug, Default)]
 pub struct MarkdownLog {
-    /// Highlights code blocks whose fence names a language, if set.
-    #[cfg(feature = "syntax")]
-    highlighter: Option<Arc<SyntaxHighlighter>>,
+    /// How each block is rendered.
+    options: MarkdownOptions,
     /// The replies, oldest first.
     replies: Vec<Reply>,
     /// Whether the last reply may still grow.
@@ -67,7 +66,15 @@ impl MarkdownLog {
     #[cfg(feature = "syntax")]
     #[must_use]
     pub fn with_highlighter(mut self, highlighter: Arc<SyntaxHighlighter>) -> Self {
-        self.highlighter = Some(highlighter);
+        self.options.highlighter = Some(highlighter);
+        self
+    }
+
+    /// This log with code blocks framed, as
+    /// [`MarkdownOptions::framed_code`] describes.
+    #[must_use]
+    pub fn with_framed_code(mut self) -> Self {
+        self.options.framed_code = true;
         self
     }
 
@@ -147,12 +154,7 @@ impl TranscriptSource for MarkdownLog {
     }
 
     fn build(&self, index: usize, width: u16, theme: &Theme) -> Text {
-        let markdown = self.markdown(index);
-        #[cfg(feature = "syntax")]
-        if let Some(highlighter) = &self.highlighter {
-            return render_markdown_highlighted(markdown, width, theme, highlighter);
-        }
-        render_markdown(markdown, width, theme)
+        render_markdown_with(self.markdown(index), width, theme, &self.options)
     }
 
     fn gap(&self, _index: usize) -> u16 {

@@ -59,6 +59,12 @@ Each element draws in a theme role:
 | List markers                         | `Role::Accent` |
 | Quote bars, rules, and table borders | `Role::Border` |
 
+## Framing code
+
+`MarkdownOptions::default().with_framed_code()`, passed to `render_markdown_with`, sets code blocks apart: a rule above with the fence's language in it, a bar before each row, a rule below, and `Role::CodeBlock` behind the code to the right edge. `MarkdownLog::new().with_framed_code()` does it for every reply. A fence that names `diff` or `patch` renders as [a diff](#diffs).
+
+Framed code is wrapped to the width so that every row keeps its bar. A copied selection therefore holds the bars and the wrapped rows as they show; leave code unframed when copying it whole matters more.
+
 ## Diffs
 
 `render_diff(diff, theme, options)` renders a unified diff, as `git diff` writes it, and needs no feature. Added and removed lines sit on bands to the right edge, and in a line changed only in part the changed words stand out:

@@ -20,7 +20,7 @@ pub use diff::{DiffOptions, render_diff};
 #[cfg(feature = "syntax")]
 pub use markdown::render_markdown_highlighted;
 #[cfg(feature = "markdown")]
-pub use markdown::{MarkdownBlocks, render_markdown};
+pub use markdown::{MarkdownBlocks, MarkdownOptions, render_markdown, render_markdown_with};
 pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanitize};
 pub use styled::{Line, Span, Text};
 #[cfg(feature = "syntax")]

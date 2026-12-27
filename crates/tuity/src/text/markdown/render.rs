@@ -12,8 +12,8 @@ use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax")]
 use crate::text::syntax::SyntaxHighlighter;
-use crate::text::width::width;
-use crate::text::{Line, Span, Text, WrapMode, wrap};
+use crate::text::width::{truncate, width};
+use crate::text::{DiffOptions, Line, Span, Text, WrapMode, render_diff, wrap};
 
 // ========================================================================
 // Constants
@@ -25,14 +25,25 @@ const BULLET: &str = "• ";
 /// What follows the number of an ordered list item.
 const ORDERED_SUFFIX: &str = ". ";
 
-/// The bar before each row of a block quote.
-const QUOTE_BAR: &str = "│ ";
+/// The bar before each row of a block quote or of framed code.
+const BAR: &str = "│ ";
 
 /// The marker of a task list item that is done.
 const TASK_DONE: &str = "[x] ";
 
 /// The marker of a task list item that is open.
 const TASK_OPEN: &str = "[ ] ";
+
+/// The corners a code frame's top and bottom rules start with.
+const FRAME_TOP: char = '╭';
+const FRAME_BOTTOM: char = '╰';
+
+/// The columns a frame's top rule needs besides its label: the corner, a
+/// piece of rule on each side, and a blank on each side.
+const FRAME_LABEL_MARGIN: usize = 5;
+
+/// The languages a fence names a diff by.
+const DIFF_LANGUAGES: [&str; 2] = ["diff", "patch"];
 
 /// The character a heading's level is shown in, once per level.
 const HEADING_MARK: char = '#';
@@ -75,6 +86,21 @@ const LABEL_ROLE: Role = Role::Dim;
 // Data Structures
 // ========================================================================
 
+/// How [`render_markdown_with`] renders, and a
+/// [`MarkdownLog`](crate::widgets::MarkdownLog) its replies.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct MarkdownOptions {
+    /// Whether code blocks are framed: their language in a rule above, a
+    /// bar before each row, and [`Role::CodeBlock`] behind the code to the
+    /// right edge. Framed code is wrapped to the width, and a fence naming
+    /// a `diff` shows as [`render_diff`] renders it.
+    pub framed_code: bool,
+    /// Highlights code blocks whose fence names a language, if set.
+    #[cfg(feature = "syntax")]
+    pub highlighter: Option<Arc<SyntaxHighlighter>>,
+}
+
 /// The state of one render: the blocks open around the current event,
 /// the inline run being built, and the lines built so far.
 struct Renderer<'t> {
@@ -84,6 +110,10 @@ struct Renderer<'t> {
     code_language: Option<String>,
     /// The open list items and block quotes, outermost first.
     containers: Vec<Container>,
+    /// The fill of the lines being built, while they are code in a frame.
+    fill: Option<Style>,
+    /// Whether code blocks are framed.
+    framed_code: bool,
     /// The spans of the paragraph, heading, or cell being built.
     inline: Vec<Span>,
     /// Highlights code blocks whose fence names a language, if set.
@@ -110,10 +140,10 @@ struct Renderer<'t> {
 
 /// A block that puts a prefix before every row inside it.
 enum Container {
+    /// A block quote or framed code, a bar before every row.
+    Bar,
     /// A list item, its marker shown once and then its indent.
     Item(Item),
-    /// A block quote, its bar before every row.
-    Quote,
 }
 
 /// An open list item.
@@ -135,6 +165,28 @@ struct Table {
 }
 
 // ========================================================================
+// MarkdownOptions Implementations
+// ========================================================================
+
+impl MarkdownOptions {
+    /// These options with code blocks framed.
+    #[must_use]
+    pub fn with_framed_code(mut self) -> Self {
+        self.framed_code = true;
+        self
+    }
+
+    /// These options with code highlighted by `highlighter`, shared since
+    /// one holds every grammar.
+    #[cfg(feature = "syntax")]
+    #[must_use]
+    pub fn with_highlighter(mut self, highlighter: Arc<SyntaxHighlighter>) -> Self {
+        self.highlighter = Some(highlighter);
+        self
+    }
+}
+
+// ========================================================================
 // Renderer Implementations
 // ========================================================================
 
@@ -145,6 +197,8 @@ impl<'t> Renderer<'t> {
             code: None,
             code_language: None,
             containers: Vec::new(),
+            fill: None,
+            framed_code: false,
             inline: Vec::new(),
             #[cfg(feature = "syntax")]
             highlighter: None,
@@ -209,7 +263,7 @@ impl<'t> Renderer<'t> {
             }
             Tag::BlockQuote(_) => {
                 self.flush_inline();
-                self.containers.push(Container::Quote);
+                self.containers.push(Container::Bar);
             }
             Tag::CodeBlock(kind) => self.open_code(kind),
             Tag::List(start) => {
@@ -339,9 +393,14 @@ impl<'t> Renderer<'t> {
         };
     }
 
-    /// Closes a code block: the language its fence names, if any, on a
-    /// line of its own, then one line per line of its text.
+    /// Closes a code block: framed when that is asked for, else the
+    /// language its fence names, if any, on a line of its own, then one line
+    /// per line of its text.
     fn close_code(&mut self) {
+        if self.framed_code {
+            self.close_framed_code();
+            return;
+        }
         if let Some(language) = &self.code_language {
             let label = Span::styled(language.clone(), self.theme.style(LABEL_ROLE));
             self.emit(vec![label], WrapMode::Character);
@@ -357,6 +416,68 @@ impl<'t> Renderer<'t> {
         }
         self.code_language = None;
         self.owe_gap();
+    }
+
+    /// Closes a code block inside a frame.
+    fn close_framed_code(&mut self) {
+        let code = self.code.take().unwrap_or_default();
+        let code = code.strip_suffix('\n').unwrap_or(&code);
+        let band = self.theme.style(Role::CodeBlock);
+        let is_diff = self
+            .code_language
+            .as_deref()
+            .is_some_and(|language| DIFF_LANGUAGES.contains(&language));
+        let lines = match is_diff {
+            true => render_diff(code, self.theme, DiffOptions::default()).lines,
+            false => {
+                let lines: Vec<&str> = code.split('\n').collect();
+                let spans = self.code_spans(&lines);
+                spans.into_iter().map(Line::new).collect()
+            }
+        };
+        let language = self.code_language.take();
+        self.emit_frame_rule(FRAME_TOP, language.as_deref());
+        self.containers.push(Container::Bar);
+        for line in lines {
+            let under = band.patch(line.style);
+            let styled = |mut span: Span| {
+                span.style = under.patch(span.style);
+                span
+            };
+            self.fill = Some(band.patch(line.fill.unwrap_or_default()));
+            self.emit(
+                line.spans.into_iter().map(styled).collect(),
+                WrapMode::Character,
+            );
+        }
+        self.fill = None;
+        self.containers.pop();
+        self.emit_frame_rule(FRAME_BOTTOM, None);
+        self.owe_gap();
+    }
+
+    /// Adds the rule above or below a frame, from its `corner` across the
+    /// width the prefixes leave, with `label` in it when one fits.
+    fn emit_frame_rule(&mut self, corner: char, label: Option<&str>) {
+        let room = usize::from(self.content_width());
+        let rule = self.theme.style(RULE_ROLE);
+        let run = |cells: usize| RULE.to_string().repeat(cells);
+        let label = truncate(
+            label.unwrap_or_default(),
+            room.saturating_sub(FRAME_LABEL_MARGIN),
+        );
+        let spans = match label.is_empty() {
+            true => vec![Span::styled(format!("{corner}{}", run(room - 1)), rule)],
+            false => {
+                let rest = room - FRAME_LABEL_MARGIN + 1 - width(label);
+                vec![
+                    Span::styled(format!("{corner}{RULE} "), rule),
+                    Span::styled(label.to_owned(), self.theme.style(LABEL_ROLE)),
+                    Span::styled(format!(" {}", run(rest)), rule),
+                ]
+            }
+        };
+        self.emit(spans, WrapMode::None);
     }
 
     /// The spans of each of a code block's `lines`: highlighted when its
@@ -584,7 +705,7 @@ impl<'t> Renderer<'t> {
                     Some(marker) => spans.push(Span::styled(marker, marker_style)),
                     None => spans.push(Span::raw(" ".repeat(item.indent))),
                 },
-                Container::Quote => spans.push(Span::styled(QUOTE_BAR, bar)),
+                Container::Bar => spans.push(Span::styled(BAR, bar)),
             }
         }
         spans
@@ -599,7 +720,7 @@ impl<'t> Renderer<'t> {
             .iter()
             .map(|container| match container {
                 Container::Item(item) => Span::raw(" ".repeat(item.indent)),
-                Container::Quote => Span::styled(QUOTE_BAR, bar),
+                Container::Bar => Span::styled(BAR, bar),
             })
             .collect()
     }
@@ -615,7 +736,9 @@ impl<'t> Renderer<'t> {
     /// Adds a line of `spans` over the body text style.
     fn push_line(&mut self, spans: Vec<Span>) {
         let text = self.theme.style(Role::Text);
-        self.lines.push(Line::new(spans).with_style(text));
+        let mut line = Line::new(spans).with_style(text);
+        line.fill = self.fill;
+        self.lines.push(line);
     }
 
     /// The lines built, after closing what the input left open.
@@ -666,6 +789,22 @@ pub fn render_markdown_highlighted(
 ) -> Text {
     let mut renderer = Renderer::new(width, theme);
     renderer.highlighter = Some(highlighter);
+    render(renderer, source)
+}
+
+/// `source` rendered as [`render_markdown`] does, with `options`.
+pub fn render_markdown_with(
+    source: &str,
+    width: u16,
+    theme: &Theme,
+    options: &MarkdownOptions,
+) -> Text {
+    let mut renderer = Renderer::new(width, theme);
+    renderer.framed_code = options.framed_code;
+    #[cfg(feature = "syntax")]
+    {
+        renderer.highlighter = options.highlighter.as_deref();
+    }
     render(renderer, source)
 }
 
@@ -887,6 +1026,60 @@ x = 1
         );
     }
 
+    /// `source` rendered with framed code at `width` in the dark theme.
+    fn framed(source: &str, width: u16) -> Text {
+        let options = MarkdownOptions::default().with_framed_code();
+        render_markdown_with(source, width, &Theme::dark(), &options)
+    }
+
+    #[test]
+    fn test_framed_code_is_labelled_barred_and_wrapped_inside_its_containers() {
+        let text = framed("- item\n\n  ```sh\n  ls -la /etc\n\n  ```\n\nafter", 14);
+        let rows: Vec<String> = text.lines.iter().map(Line::plain).collect();
+        assert_eq!(
+            rows,
+            [
+                "• item",
+                "",
+                "  ╭─ sh ──────",
+                "  │ ls -la /et",
+                "  │ c",
+                "  │ ",
+                "  ╰───────────",
+                "",
+                "after",
+            ]
+        );
+        let band = Theme::dark().style(Role::CodeBlock);
+        let fills: Vec<bool> = text
+            .lines
+            .iter()
+            .map(|line| line.fill == Some(band))
+            .collect();
+        assert_eq!(
+            fills,
+            [false, false, false, true, true, true, false, false, false]
+        );
+    }
+
+    #[test]
+    fn test_framed_diff_keeps_its_bands_and_the_codes_under_its_context() {
+        let text = framed("```diff\n same\n-old\n+new\n```", 20);
+        let theme = Theme::dark();
+        let fills: Vec<Option<Style>> = text.lines.iter().map(|line| line.fill).collect();
+        let on_code = |role| Some(theme.style(Role::CodeBlock).patch(theme.style(role)));
+        assert_eq!(
+            fills,
+            [
+                None,
+                Some(theme.style(Role::CodeBlock)),
+                on_code(Role::Removed),
+                on_code(Role::Added),
+                None,
+            ]
+        );
+    }
+
     #[test]
     fn test_unclosed_fence_renders_what_has_streamed() {
         assert_eq!(
@@ -920,6 +1113,18 @@ x = 1
         #[test]
         fn test_any_input_renders_without_panicking(source in "[-> *`#|:~\\[\\]()a-z0-9 \n]{0,120}", width in 0u16..40) {
             render_markdown(&source, width, &Theme::dark());
+            framed(&source, width);
+        }
+
+        #[test]
+        fn test_framed_rows_fit_the_width(
+            label in "[a-z表]{0,12}",
+            code in "[a-z表 ]{0,40}",
+            width in 4u16..40,
+        ) {
+            for line in &framed(&format!("```{label}\n{code}\n```"), width).lines {
+                prop_assert!(line.width() <= usize::from(width), "{:?} at {}", line.plain(), width);
+            }
         }
 
         #[test]

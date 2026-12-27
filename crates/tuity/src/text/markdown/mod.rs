@@ -8,9 +8,9 @@ mod render;
 use pulldown_cmark::Options;
 
 pub use self::blocks::MarkdownBlocks;
-pub use self::render::render_markdown;
 #[cfg(feature = "syntax")]
 pub use self::render::render_markdown_highlighted;
+pub use self::render::{MarkdownOptions, render_markdown, render_markdown_with};
 
 // ========================================================================
 // Constants
