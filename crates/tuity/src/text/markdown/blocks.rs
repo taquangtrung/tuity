@@ -9,6 +9,7 @@ use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Parser, Tag};
 use super::EXTENSIONS;
 use super::options::MarkdownOptions;
 use super::render::render_block;
+use super::tex_marks::JoinedMath;
 use crate::style::Theme;
 use crate::text::{Text, Version};
 
@@ -46,6 +47,9 @@ pub(super) const QUOTE_MARK: char = '>';
 pub struct MarkdownBlocks {
     /// The addresses the source defines, in order.
     definitions: Vec<Definition>,
+    /// The byte display math starts at that has no end yet, which may still
+    /// make one block of those after it.
+    open_math: Option<usize>,
     /// The bytes of the source read so far.
     read: usize,
     /// The links that take their address from a definition, in order.
@@ -81,6 +85,8 @@ struct Reference {
 struct Outline {
     /// The addresses it defines, in order.
     definitions: Vec<Definition>,
+    /// The byte display math starts at that has no end yet.
+    open_math: Option<usize>,
     /// The links that name a label, in order.
     references: Vec<Reference>,
     /// The byte where each top-level block starts, the first at 0.
@@ -117,6 +123,7 @@ impl MarkdownBlocks {
         }
         self.references.extend(found.references);
         self.starts.extend(found.starts);
+        self.open_math = found.open_math;
         self.read = source.len();
     }
 
@@ -144,18 +151,23 @@ impl MarkdownBlocks {
             .references
             .iter()
             .filter(|reference| reference.is_explicit && self.defined(&reference.label).is_none());
-        waiting.next().map_or(kept, |reference| {
-            let after = self
-                .starts
-                .partition_point(|start| *start <= reference.start);
-            kept.min(after.saturating_sub(1))
-        })
+        waiting
+            .next()
+            .map_or(kept, |reference| kept.min(self.block_at(reference.start)))
     }
 
     /// The number of leading blocks whose text more source can no longer
     /// change.
     fn kept(&self) -> usize {
-        self.starts.len().saturating_sub(UNSETTLED_BLOCKS)
+        let kept = self.starts.len().saturating_sub(UNSETTLED_BLOCKS);
+        self.open_math
+            .map_or(kept, |start| kept.min(self.block_at(start)))
+    }
+
+    /// The block byte `offset` of the source is in.
+    fn block_at(&self, offset: usize) -> usize {
+        let after = self.starts.partition_point(|start| *start <= offset);
+        after.saturating_sub(1)
     }
 
     /// Block `index` of `source`, the one last read, rendered as
@@ -239,6 +251,8 @@ impl Outline {
     /// The outline of `source`, which starts at byte `offset` of a longer
     /// one, where its places are counted from.
     fn read(source: &str, offset: usize) -> Self {
+        let JoinedMath { open, source } = JoinedMath::new(source);
+        let source = source.as_ref();
         let mut undefined = Vec::new();
         let note = |link: BrokenLink<'_>| -> Option<(CowStr<'_>, CowStr<'_>)> {
             let start = offset + link.span.start;
@@ -260,6 +274,7 @@ impl Outline {
         references.sort_by_key(|reference| reference.start);
         Self {
             definitions,
+            open_math: open.map(|start| offset + start),
             references,
             starts,
         }
@@ -378,7 +393,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::text::{Line, render_markdown};
+    use crate::text::{Line, render_markdown_with};
 
     /// The plain rows of `text`, each with the addresses it links to.
     fn rows(text: &Text) -> Vec<String> {
@@ -395,7 +410,7 @@ mod tests {
         for end in ends {
             blocks.update(&source[..*end]);
         }
-        let options = MarkdownOptions::default();
+        let options = MarkdownOptions::default().with_math();
         let render = |index| blocks.render(source, index, width, &Theme::dark(), &options);
         (0..blocks.len())
             .map(|index| rows(&render(index)))
@@ -467,7 +482,7 @@ mod tests {
     }
 
     /// Well-formed top-level blocks a generated source is built from.
-    const SNIPPETS: [&str; 13] = [
+    const SNIPPETS: [&str; 15] = [
         "# Title *em*",
         "para with *em* and `code`\nand a second line",
         "- a\n- b\n  - c",
@@ -481,6 +496,8 @@ mod tests {
         "see [docs][1], ![a *b*][] and [Site]",
         "[1]: https://a.example\n[A *b*]: https://b.example",
         "[site]: https://c.example 'title'",
+        "so\n$$\na\n- b\n# c\n+ d\n1. e\n$$\nthen",
+        "$$\n- unclosed\n# math\n---\nx",
     ];
 
     /// A source of the snippets picked by `picks`, a blank line apart.
@@ -518,7 +535,7 @@ mod tests {
 
         #[test]
         fn test_blocks_read_in_chunks_match_for_any_text(
-            source in "[-> *`#|:~\\[\\]()=a-z0-9 \n]{0,200}",
+            source in r"([-> *`#|:~\[\]()=a-z0-9 \n]|\n\$\$|\n\\\[|\\\]){0,200}",
             cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..8),
         ) {
             let mut ends: Vec<usize> = cuts.iter().map(|cut| cut.index(source.len() + 1)).collect();
@@ -546,7 +563,8 @@ mod tests {
             // A block first, since definitions alone make none.
             let source = format!("start\n\n{}", source_of(&picks));
             let parts = rows_apart(&source, &[source.len()], width);
-            let whole = render_markdown(&source, width, &Theme::dark());
+            let options = MarkdownOptions::default().with_math();
+            let whole = render_markdown_with(&source, width, &Theme::dark(), &options);
             prop_assert_eq!(parts.join(&String::new()), rows(&whole));
         }
     }

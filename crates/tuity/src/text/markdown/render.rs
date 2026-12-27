@@ -17,7 +17,7 @@ use super::parts::{
     CODE_ROLE, FRAME_PART, HEADING_ROLE, RULE, RULE_ROLE, part_style, spans_width, trim_end,
 };
 use super::table::Table;
-use super::tex_marks::{DISPLAY_MARK, INLINE_MARK, with_dollars};
+use super::tex_marks::{DISPLAY_MARK, INLINE_MARK, JoinedMath, with_dollars};
 use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize};
 #[cfg(feature = "syntax-core")]
@@ -848,12 +848,16 @@ fn parser<'s>(
 
 /// The source of `renderer` read as Markdown and rendered.
 fn render(mut renderer: Renderer<'_>) -> Text {
-    let (source, extensions) = match renderer.options.renders_math {
-        true => {
-            let extensions = EXTENSIONS.union(Options::ENABLE_MATH);
-            (with_dollars(renderer.source, extensions), extensions)
-        }
+    let (joined, extensions) = match renderer.options.renders_math {
+        true => (
+            JoinedMath::new(renderer.source).source,
+            EXTENSIONS.union(Options::ENABLE_MATH),
+        ),
         false => (Cow::Borrowed(renderer.source), EXTENSIONS),
+    };
+    let source = match renderer.options.renders_math {
+        true => with_dollars(&joined, extensions),
+        false => Cow::Borrowed(joined.as_ref()),
     };
     let events = parser(&source, extensions, renderer.blocks).into_offset_iter();
     for (event, range) in events {
@@ -1421,6 +1425,20 @@ x = 1
         let source = "- so\n  $$\n  a \\\\\n  b\n  $$\n  then";
         assert_eq!(shown(source), ["• so", "    a", "    b", "  then"]);
         assert_eq!(shown("|a|\n|-|\n|$$x$$|"), ["a", "─", "x"]);
+    }
+
+    #[test]
+    fn test_math_lines_that_look_like_blocks_stay_math() {
+        let theme = Theme::dark();
+        let options = MarkdownOptions::default().with_math();
+        for (open, close) in [("$$", "$$"), ("\\[", "\\]")] {
+            for line in ["- b", "+ b", "* b", "= b", "1. b", "# b", "> b"] {
+                let source = format!("so\n{open}\na \\\\\n{line}\n{close}\nthen");
+                let text = render_markdown_with(&source, 40, &theme, &options);
+                let expected = ["so", "  a", &format!("  {line}"), "then"];
+                assert_eq!(drawn(&text, 40), expected, "{source}");
+            }
+        }
     }
 
     #[test]

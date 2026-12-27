@@ -1,10 +1,13 @@
-//! TeX math marked `\(` to `\)` and `\[` to `\]`, which Markdown reads as
-//! escaped brackets, marked `$$` instead, byte for byte.
+//! TeX math made ready for a Markdown parser, byte for byte: marks it reads
+//! as escaped brackets, `\(` and `\[`, written `$$`, and the lines of math on
+//! its own joined, so that none starts a list or a heading.
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
+
+use super::EXTENSIONS;
 
 // ========================================================================
 // Constants
@@ -15,7 +18,7 @@ pub(super) const INLINE_MARK: &str = r"\(";
 pub(super) const DISPLAY_MARK: &str = r"\[";
 
 /// The mark written for each, as long as they are.
-const DOLLARS: &str = "$$";
+pub(super) const DOLLARS: &str = "$$";
 
 /// The characters one of which `\[` to `\]` holds when it is math and not
 /// brackets escaped to be shown, as `\[1\]`.
@@ -32,6 +35,54 @@ struct Pair {
     close: usize,
     /// The opening mark.
     open: usize,
+}
+
+/// A source with the lines of its math joined.
+pub(super) struct JoinedMath<'a> {
+    /// The byte math starts at that has no end yet, in the last paragraph,
+    /// where more source may bring one.
+    pub(super) open: Option<usize>,
+    /// The source, each newline within math a space.
+    pub(super) source: Cow<'a, str>,
+}
+
+// ========================================================================
+// JoinedMath Implementations
+// ========================================================================
+
+impl<'a> JoinedMath<'a> {
+    /// `source` with the lines of each math on its own joined: math from a
+    /// `$$` or `\[` that starts a line to its closing mark, with no blank
+    /// line between, outside code.
+    pub(super) fn new(source: &'a str) -> Self {
+        let (ranges, open) = display_ranges(source);
+        let mut ranges: Vec<Range<usize>> = ranges
+            .into_iter()
+            .filter(|range| source[range.clone()].contains('\n'))
+            .collect();
+        if !ranges.is_empty() {
+            let code = verbatim_ranges(source, EXTENSIONS);
+            ranges.retain(|range| !code.iter().any(|code| code.contains(&range.start)));
+        }
+        if ranges.is_empty() {
+            return Self {
+                open,
+                source: Cow::Borrowed(source),
+            };
+        }
+        let mut joined = String::with_capacity(source.len());
+        let mut from = 0;
+        for range in ranges {
+            joined.push_str(&source[from..range.start]);
+            joined.push_str(&source[range.clone()].replace('\n', " "));
+            from = range.end;
+        }
+        joined.push_str(&source[from..]);
+        Self {
+            open,
+            source: Cow::Owned(joined),
+        }
+    }
 }
 
 // ========================================================================
@@ -63,6 +114,50 @@ pub(super) fn with_dollars(source: &str, extensions: Options) -> Cow<'_, str> {
         }
     }
     Cow::Borrowed(source)
+}
+
+/// The bytes of each math of `source` whose opening mark starts a line, its
+/// marks included, and where one starts that has no end yet.
+fn display_ranges(source: &str) -> (Vec<Range<usize>>, Option<usize>) {
+    let mut ranges = Vec::new();
+    let mut open: Option<usize> = None;
+    let mut at = 0;
+    while let Some(found) = source[at..].find(['\\', '$', '\n']) {
+        let mark = at + found;
+        let rest = &source[mark..];
+        let line = &source[source[..mark].rfind('\n').map_or(0, |newline| newline + 1)..mark];
+        at = mark + 1;
+        if let Some(after) = rest.strip_prefix('\n') {
+            let next = after.split('\n').next().unwrap_or_default();
+            // A blank line ends the paragraph, and with it math left open. A
+            // last line with nothing on it yet may still get text.
+            if next.trim().is_empty() && at + next.len() < source.len() {
+                open = None;
+            }
+        } else if rest.starts_with(DOLLARS) || rest.starts_with(DISPLAY_MARK) {
+            at = mark + DOLLARS.len();
+            match open {
+                Some(start)
+                    if rest.starts_with(DOLLARS) && source[start..].starts_with(DOLLARS) =>
+                {
+                    ranges.push(start..at);
+                    open = None;
+                }
+                None if line.trim().is_empty() => open = Some(mark),
+                Some(_) | None => {}
+            }
+        } else if let Some(escaped) = rest.strip_prefix('\\') {
+            // What a backslash escapes is no mark, as in `\\[`.
+            at += escaped.chars().next().map_or(0, char::len_utf8);
+            if let Some(start) = open.filter(|_| rest.starts_with(r"\]"))
+                && is_math(source, start, mark)
+            {
+                ranges.push(start..at);
+                open = None;
+            }
+        }
+    }
+    (ranges, open)
 }
 
 /// The bytes of `source` that are code, HTML, or math already.
@@ -148,7 +243,6 @@ fn write_dollars(source: &str, pairs: &[Pair]) -> String {
 mod tests {
     use proptest::prelude::*;
 
-    use super::super::EXTENSIONS;
     use super::*;
 
     fn dollars(source: &str) -> String {
@@ -175,6 +269,25 @@ mod tests {
                 _ => written,
             };
             assert_eq!(dollars(written), expected);
+        }
+    }
+
+    #[test]
+    fn test_only_lines_of_display_math_are_joined() {
+        let joined = |source: &str| JoinedMath::new(source).source.into_owned();
+        assert_eq!(joined("a\n$$\nx\n- y\n$$\nb"), "a\n$$ x - y $$\nb");
+        assert_eq!(
+            joined("- a\n  \\[\n  x =\n  + y\n  \\]"),
+            "- a\n  \\[   x =   + y   \\]"
+        );
+        for written in [
+            "$$\nx\n\n- y\n$$",
+            "```\n$$\n- x\n$$\n```",
+            "costs $$\n- x $$",
+            "\\[note\n- x\\]",
+            "$$ x $$\n- y\n- z $$",
+        ] {
+            assert_eq!(joined(written), written);
         }
     }
 
