@@ -51,6 +51,10 @@ required-features = ["markdown"]
 test = true
 
 [[example]]
+name = "charts"
+test = true
+
+[[example]]
 name = "context_menu"
 test = true
 

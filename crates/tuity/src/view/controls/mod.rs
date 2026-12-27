@@ -11,6 +11,7 @@
 //! [`Control`]: super::Control
 
 mod button;
+mod charts;
 mod checkbox;
 mod list;
 mod picker;
@@ -26,6 +27,7 @@ mod toasts;
 mod transcript;
 
 pub use button::{ButtonControl, button};
+pub use charts::{BarChartControl, SparklineControl, bar_chart, sparkline};
 pub use checkbox::{CheckboxControl, checkbox};
 pub use list::{ListControl, list};
 pub use picker::{PickerControl, picker};
