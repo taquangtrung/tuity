@@ -18,23 +18,26 @@ use crate::style::{Role, Style, Theme};
 // ========================================================================
 
 /// The styles code is highlighted in: each highlight name, the custom role
-/// a theme overrides it with, and the role drawn when the theme does not.
+/// a theme overrides it with, and the role drawn when the theme does not,
+/// if any.
 /// A name styles its dotted children too, as `keyword` does
 /// `keyword.control`; a token no name matches stays in the code's style.
-const SYNTAX_STYLES: [SyntaxStyle; 13] = [
-    SyntaxStyle::new("comment", "syntax.comment", Role::Dim),
-    SyntaxStyle::new("constant", "syntax.constant", Role::Warning),
-    SyntaxStyle::new("diff.minus", "syntax.diff.minus", Role::Error),
-    SyntaxStyle::new("diff.plus", "syntax.diff.plus", Role::Success),
-    SyntaxStyle::new("escape", "syntax.escape", Role::Warning),
-    SyntaxStyle::new("function", "syntax.function", Role::Info),
-    SyntaxStyle::new("keyword", "syntax.keyword", Role::Accent),
-    SyntaxStyle::new("markup.heading", "syntax.markup.heading", Role::Title),
-    SyntaxStyle::new("markup.link", "syntax.markup.link", Role::Link),
-    SyntaxStyle::new("number", "syntax.number", Role::Warning),
-    SyntaxStyle::new("string", "syntax.string", Role::Success),
-    SyntaxStyle::new("tag", "syntax.tag", Role::Info),
-    SyntaxStyle::new("type", "syntax.type", Role::Title),
+const SYNTAX_STYLES: [SyntaxStyle; 15] = [
+    SyntaxStyle::new("comment", "syntax.comment", Some(Role::Dim)),
+    SyntaxStyle::new("constant", "syntax.constant", Some(Role::Warning)),
+    SyntaxStyle::new("diff.minus", "syntax.diff.minus", Some(Role::Error)),
+    SyntaxStyle::new("diff.plus", "syntax.diff.plus", Some(Role::Success)),
+    SyntaxStyle::new("escape", "syntax.escape", Some(Role::Warning)),
+    SyntaxStyle::new("function", "syntax.function", Some(Role::Info)),
+    SyntaxStyle::new("keyword", "syntax.keyword", Some(Role::Accent)),
+    SyntaxStyle::new("markup.heading", "syntax.markup.heading", Some(Role::Title)),
+    SyntaxStyle::new("markup.link", "syntax.markup.link", Some(Role::Link)),
+    SyntaxStyle::new("number", "syntax.number", Some(Role::Warning)),
+    SyntaxStyle::new("operator", "syntax.operator", None),
+    SyntaxStyle::new("punctuation", "syntax.punctuation", None),
+    SyntaxStyle::new("string", "syntax.string", Some(Role::Success)),
+    SyntaxStyle::new("tag", "syntax.tag", Some(Role::Info)),
+    SyntaxStyle::new("type", "syntax.type", Some(Role::Title)),
 ];
 
 /// The highlighted blocks kept for reuse: enough for every code block on
@@ -101,8 +104,9 @@ struct HighlightedBlock {
 
 /// How one highlight name is styled.
 struct SyntaxStyle {
-    /// The role drawn when the theme does not set [`SyntaxStyle::role`].
-    fallback: Role,
+    /// The role drawn when the theme does not set [`SyntaxStyle::role`], or
+    /// `None` for the code's own style.
+    fallback: Option<Role>,
     /// The highlight name.
     name: &'static str,
     /// The custom role a theme sets the name's style with.
@@ -245,7 +249,7 @@ impl fmt::Debug for SyntaxHighlighter {
 
 impl SyntaxStyle {
     /// The highlight `name`, set by the custom `role`, else in `fallback`.
-    const fn new(name: &'static str, role: &'static str, fallback: Role) -> Self {
+    const fn new(name: &'static str, role: &'static str, fallback: Option<Role>) -> Self {
         Self {
             fallback,
             name,
@@ -253,11 +257,13 @@ impl SyntaxStyle {
         }
     }
 
-    /// The style `theme` draws the name in.
+    /// The style `theme` lays over the code's own for the name.
     fn style(&self, theme: &Theme) -> Style {
+        let fallback = || self.fallback.map(|role| theme.style(role));
         theme
             .custom_style(self.role)
-            .unwrap_or_else(|| theme.style(self.fallback))
+            .or_else(fallback)
+            .unwrap_or_default()
     }
 }
 
@@ -382,6 +388,20 @@ mod tests {
         );
         let error = SyntaxHighlighter::with_grammars([grammar, "{}"]).expect_err("no scope");
         assert_eq!(error.index, 1);
+    }
+
+    #[test]
+    fn test_operators_and_brackets_are_plain_until_the_theme_sets_them() {
+        let source = "```rust\nlet x = f(1);\n```";
+        let plain = Theme::dark();
+        assert_eq!(style_of(source, "=", &plain), plain.style(Role::Text));
+        assert_eq!(style_of(source, "(", &plain), plain.style(Role::Text));
+        let color = |index| Style::new().fg(Color::Indexed(index));
+        let theme = plain
+            .with_style(Role::Custom("syntax.operator"), color(1))
+            .with_style(Role::Custom("syntax.punctuation"), color(2));
+        assert_eq!(style_of(source, "=", &theme), color(1));
+        assert_eq!(style_of(source, "(", &theme), color(2));
     }
 
     #[test]

@@ -149,7 +149,7 @@ let text = render_markdown_highlighted(source, 40, &Theme::dark(), &highlighter)
 | Functions            | `Role::Info`    |
 | Types                | `Role::Title`   |
 
-A theme can restyle any of them with a custom role named `syntax.` plus the highlight name, such as `Role::Custom("syntax.keyword")`. A fence with no language, or a language no grammar knows, draws as plain code.
+A theme can restyle any of them with a custom role named `syntax.` plus the highlight name, such as `Role::Custom("syntax.keyword")`. Operators and punctuation, such as brackets, are plain until it sets `syntax.operator` or `syntax.punctuation`. A fence with no language, or a language no grammar knows, draws as plain code.
 
 The bundled grammars add about 10 MB to a release binary. To choose your own, use the `syntax-core` feature instead of `syntax`, and hand `SyntaxHighlighter::with_grammars` the text of each TextMate grammar (`.tmLanguage.json`) you want:
 

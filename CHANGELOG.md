@@ -22,6 +22,7 @@
 - Add the `syntax-core` feature and `SyntaxHighlighter::with_grammars`, to bundle only some grammars.
 - Add `Transcript::set_covered_rows`, to reveal blocks and matches clear of a line drawn over the view.
 - Add `MarkdownOptions::with_square_corners`, for square code frames.
+- Add the custom roles `syntax.operator` and `syntax.punctuation`.
 - Add custom roles for each part of rendered Markdown, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
