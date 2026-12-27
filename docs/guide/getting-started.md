@@ -81,6 +81,19 @@ Three things to notice:
 cargo run --example chat --features markdown
 ```
 
+## A theme that fits the terminal
+
+An app draws in the theme `Application::theme` returns, [`Theme::dark`] unless it says otherwise. To follow the terminal instead, ask it for its background once, before the app runs, and return the theme that fits:
+
+```rust,no_run
+use tuity::backend::TerminalTraits;
+use tuity::style::Theme;
+
+let theme = Theme::for_background(TerminalTraits::probe().background);
+```
+
+A terminal that does not say counts as dark. `probe` waits at most a second, and only for the rare terminal that answers nothing at all.
+
 ## The guides
 
 Read them in this order, or jump to the one you need:
@@ -97,5 +110,6 @@ Read them in this order, or jump to the one you need:
 [`Application`]: https://docs.rs/tuity/latest/tuity/ui/trait.Application.html
 [`TestWindow`]: https://docs.rs/tuity/latest/tuity/testing/struct.TestWindow.html
 [`EventCx::request_redraw`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.request_redraw
+[`Theme::dark`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.dark
 [`run`]: https://docs.rs/tuity/latest/tuity/runtime/fn.run.html
 [`Waker`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Waker.html

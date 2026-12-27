@@ -45,6 +45,7 @@
 - Add custom roles for each part of rendered Markdown, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
+- Add `TerminalTraits::probe` and `Theme::for_background`, to match the theme to the terminal.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

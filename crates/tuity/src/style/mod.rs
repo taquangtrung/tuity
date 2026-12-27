@@ -42,6 +42,13 @@ const GREY_STEP: u8 = 10;
 /// The number of greys on the ramp.
 const GREY_COUNT: u8 = 24;
 
+/// How much of a colour's brightness its red, green, and blue carry, in
+/// thousandths (ITU-R BT.601).
+const BRIGHTNESS_WEIGHTS: [u32; 3] = [299, 587, 114];
+
+/// The brightness halfway from black to white, by [`BRIGHTNESS_WEIGHTS`].
+const MIDDLE_BRIGHTNESS: u32 = 127_500;
+
 /// The 16 named ANSI colours, as xterm draws them.
 const ANSI_16: [Rgb; 16] = [
     Rgb::new(0, 0, 0),
@@ -238,6 +245,18 @@ impl Rgb {
     /// The colour with the given channels.
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { b, g, r }
+    }
+
+    /// Whether dark text reads better on this colour than light text does,
+    /// by how bright the eye sees each channel.
+    pub fn is_light(self) -> bool {
+        let channels = [self.r, self.g, self.b];
+        let brightness: u32 = channels
+            .iter()
+            .zip(BRIGHTNESS_WEIGHTS)
+            .map(|(channel, weight)| u32::from(*channel) * weight)
+            .sum();
+        brightness > MIDDLE_BRIGHTNESS
     }
 
     /// The squared distance to `other`, for nearest-colour searches.

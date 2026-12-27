@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use super::{Attributes, Color, Style, UnderlineStyle};
+use super::{Attributes, Color, Rgb, Style, UnderlineStyle};
 
 // ========================================================================
 // Constants
@@ -247,6 +247,15 @@ impl Theme {
                 warning: Style::new().fg(LIGHT_WARNING),
             },
             syntax: LIGHT_SYNTAX,
+        }
+    }
+
+    /// The preset that reads on `background`: [`Theme::light`] on a light
+    /// one, else [`Theme::dark`], an unknown one included.
+    pub fn for_background(background: Option<Rgb>) -> Self {
+        match background.is_some_and(Rgb::is_light) {
+            true => Self::light(),
+            false => Self::dark(),
         }
     }
 

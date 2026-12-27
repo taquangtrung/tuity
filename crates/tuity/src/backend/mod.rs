@@ -8,6 +8,7 @@ mod inline;
 mod input;
 pub(crate) mod osc;
 mod output;
+mod probe;
 mod session;
 mod surface;
 
@@ -17,6 +18,7 @@ pub use input::InputReader;
 #[cfg(feature = "event-stream")]
 pub use input::{InputStream, input_stream};
 pub use output::Screen;
+pub use probe::TerminalTraits;
 pub use session::{
     InlineOptions, MouseMode, SessionOptions, TerminalSession, Viewport, color_depth_from_env,
 };
