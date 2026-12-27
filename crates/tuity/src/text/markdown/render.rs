@@ -5,10 +5,10 @@ use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{BrokenLink, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::EXTENSIONS;
-use super::blocks::{QUOTE_MARK, follows_blank_line};
+use super::blocks::{MarkdownBlocks, QUOTE_MARK, follows_blank_line};
 use super::code::{CodeBlock, CodeLook};
 use super::math::{math_lines, superscript};
 use super::options::MarkdownOptions;
@@ -108,6 +108,9 @@ const HTML_PART: &str = "markdown.html";
 /// The state of one render: the blocks open around the current event,
 /// the inline run being built, and the lines built so far.
 struct Renderer<'t> {
+    /// The blocks the source is one of, whose addresses its links may name,
+    /// or `None` when it is all there is.
+    blocks: Option<&'t MarkdownBlocks>,
     /// The open code block, or `None` outside one.
     code: Option<CodeBlock>,
     /// The open list items and block quotes, outermost first.
@@ -176,6 +179,7 @@ impl<'t> Renderer<'t> {
     /// A render of `source` at `width` in `theme`'s styles, as `options` ask.
     fn new(source: &'t str, width: u16, theme: &'t Theme, options: &'t MarkdownOptions) -> Self {
         Self {
+            blocks: None,
             code: None,
             containers: Vec::new(),
             dashes: None,
@@ -511,7 +515,7 @@ impl<'t> Renderer<'t> {
     /// Adds `text`, one line, to the inline run: its inline markup rendered
     /// when it reads as a paragraph, else as written, as for `- a`.
     fn push_line_text(&mut self, text: &str) {
-        let events: Vec<Event<'_>> = Parser::new_ext(text, EXTENSIONS).collect();
+        let events: Vec<Event<'_>> = parser(text, EXTENSIONS, self.blocks).collect();
         let [
             Event::Start(Tag::Paragraph),
             inline @ ..,
@@ -807,13 +811,41 @@ pub fn render_markdown_with(
     render(Renderer::new(source, width, theme, options))
 }
 
+/// `source`, one of `blocks`, rendered with `options`.
+pub(super) fn render_block(
+    source: &str,
+    width: u16,
+    theme: &Theme,
+    options: &MarkdownOptions,
+    blocks: &MarkdownBlocks,
+) -> Text {
+    let mut renderer = Renderer::new(source, width, theme, options);
+    renderer.blocks = Some(blocks);
+    render(renderer)
+}
+
+/// Reads `source` with `extensions`, its links taking the addresses it does
+/// not define from `blocks`.
+fn parser<'s>(
+    source: &'s str,
+    extensions: Options,
+    blocks: Option<&'s MarkdownBlocks>,
+) -> Parser<'s, impl FnMut(BrokenLink<'s>) -> Option<(CowStr<'s>, CowStr<'s>)>> {
+    let find = move |link: BrokenLink<'s>| {
+        let target = blocks?.target(&link.reference)?;
+        Some((CowStr::from(target), CowStr::from("")))
+    };
+    Parser::new_with_broken_link_callback(source, extensions, Some(find))
+}
+
 /// The source of `renderer` read as Markdown and rendered.
 fn render(mut renderer: Renderer<'_>) -> Text {
     let extensions = match renderer.options.renders_math {
         true => EXTENSIONS.union(Options::ENABLE_MATH),
         false => EXTENSIONS,
     };
-    for (event, range) in Parser::new_ext(renderer.source, extensions).into_offset_iter() {
+    let events = parser(renderer.source, extensions, renderer.blocks).into_offset_iter();
+    for (event, range) in events {
         renderer.apply(event, &range);
     }
     renderer.finish()

@@ -1,12 +1,16 @@
 //! [`MarkdownBlocks`]: a Markdown source split into its top-level blocks,
 //! read again as it grows only from where it may have changed.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser};
+use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Parser, Tag};
 
 use super::EXTENSIONS;
-use crate::text::Version;
+use super::options::MarkdownOptions;
+use super::render::render_block;
+use crate::style::Theme;
+use crate::text::{Text, Version};
 
 // ========================================================================
 // Constants
@@ -29,19 +33,57 @@ pub(super) const QUOTE_MARK: char = '>';
 
 /// A Markdown source split into its top-level blocks: paragraphs, headings,
 /// lists, quotes, code, tables, and rules. The blocks partition the source,
-/// each running to where the next starts, so each can be rendered on its
-/// own with [`render_markdown`](super::render_markdown) and shown as its own transcript block.
+/// each running to where the next starts, so each can be rendered on its own
+/// with [`MarkdownBlocks::render`] and shown as its own transcript block.
 ///
 /// Update it as the source grows: each update reads again only from the
 /// start of the second-to-last block. The last block may still grow, and
 /// the one before it may still take the last one's first lines in, as a
-/// table takes a row; a block with two after it can no longer change. A
-/// link whose reference definition sits in another block stays unresolved.
+/// table takes a row; the text of a block with two after it can no longer
+/// change. A link such as `[docs][1]` finds its address in any block, and
+/// the version of its block changes when the address arrives.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MarkdownBlocks {
+    /// The addresses the source defines, in order.
+    definitions: Vec<Definition>,
     /// The bytes of the source read so far.
     read: usize,
+    /// The links that take their address from a definition, in order.
+    references: Vec<Reference>,
     /// The byte where each block starts, the first at 0.
+    starts: Vec<usize>,
+}
+
+/// The address a source defines for a label, as `[1]: https://a.example`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Definition {
+    /// The label, normalized.
+    label: String,
+    /// The byte it starts at.
+    start: usize,
+    /// The address.
+    target: String,
+}
+
+/// A link that names a label for its address, defined or not.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Reference {
+    /// Whether it is written as a link, as `[docs][1]` or `[docs][]`, where
+    /// `[docs]` alone may just be brackets.
+    is_explicit: bool,
+    /// The label, normalized.
+    label: String,
+    /// The byte it starts at.
+    start: usize,
+}
+
+/// What a source holds: where its blocks start, and its links by label.
+struct Outline {
+    /// The addresses it defines, in order.
+    definitions: Vec<Definition>,
+    /// The links that name a label, in order.
+    references: Vec<Reference>,
+    /// The byte where each top-level block starts, the first at 0.
     starts: Vec<usize>,
 }
 
@@ -62,19 +104,25 @@ impl MarkdownBlocks {
         if source.len() < self.read {
             self.clear();
         }
-        let keep = self.settled();
+        let keep = self.kept();
         let from = self.starts.get(keep).copied().unwrap_or(0);
         self.starts.truncate(keep);
-        let found = top_level_starts(&source[from..]);
-        self.starts
-            .extend(found.into_iter().map(|start| from + start));
+        self.definitions.retain(|known| known.start < from);
+        self.references.retain(|known| known.start < from);
+        let found = Outline::read(&source[from..], from);
+        for definition in found.definitions {
+            if self.defined(&definition.label).is_none() {
+                self.definitions.push(definition);
+            }
+        }
+        self.references.extend(found.references);
+        self.starts.extend(found.starts);
         self.read = source.len();
     }
 
     /// Forgets the source read, so the next update reads from its start.
     pub fn clear(&mut self) {
-        self.read = 0;
-        self.starts.clear();
+        *self = Self::default();
     }
 
     /// The number of blocks.
@@ -87,9 +135,57 @@ impl MarkdownBlocks {
         self.starts.is_empty()
     }
 
-    /// The number of leading blocks more source can no longer change.
+    /// The number of leading blocks more source can no longer change. A
+    /// block with a link such as `[docs][1]` waits for its address, and those
+    /// after it wait with it; plain brackets, as `[docs]`, wait for none.
     pub fn settled(&self) -> usize {
+        let kept = self.kept();
+        let mut waiting = self
+            .references
+            .iter()
+            .filter(|reference| reference.is_explicit && self.defined(&reference.label).is_none());
+        waiting.next().map_or(kept, |reference| {
+            let after = self
+                .starts
+                .partition_point(|start| *start <= reference.start);
+            kept.min(after.saturating_sub(1))
+        })
+    }
+
+    /// The number of leading blocks whose text more source can no longer
+    /// change.
+    fn kept(&self) -> usize {
         self.starts.len().saturating_sub(UNSETTLED_BLOCKS)
+    }
+
+    /// Block `index` of `source`, the one last read, rendered as
+    /// [`render_markdown_with`](super::render_markdown_with) does, its links
+    /// taking their addresses from every block.
+    pub fn render(
+        &self,
+        source: &str,
+        index: usize,
+        width: u16,
+        theme: &Theme,
+        options: &MarkdownOptions,
+    ) -> Text {
+        render_block(&source[self.range(index)], width, theme, options, self)
+    }
+
+    /// The address of `label`, as a link names it, if the source defines it.
+    pub(super) fn target(&self, label: &str) -> Option<&str> {
+        match self.definitions.is_empty() {
+            true => None,
+            false => self.defined(&normalized(label)),
+        }
+    }
+
+    /// The address of `label`, normalized: that of its first definition.
+    fn defined(&self, label: &str) -> Option<&str> {
+        let mut known = self.definitions.iter();
+        known
+            .find(|known| known.label == label)
+            .map(|known| known.target.as_str())
     }
 
     /// The bytes of `source` block `index` covers; `source` is the one
@@ -108,10 +204,91 @@ impl MarkdownBlocks {
 
     /// A version for block `index` to give the transcript: it changes
     /// whenever the block's range does, which, as the source only grows,
-    /// is whenever the block's text does.
+    /// is whenever the block's text does, and when an address one of its
+    /// links names arrives.
     pub fn version(&self, index: usize) -> Version {
         let range = self.range(index);
-        Version(((range.start as u64) << RANGE_START_SHIFT) ^ range.end as u64)
+        let version = ((range.start as u64) << RANGE_START_SHIFT) ^ range.end as u64;
+        if self.definitions.is_empty() {
+            return Version(version);
+        }
+        let first = self
+            .references
+            .partition_point(|known| known.start < range.start);
+        let links = self.references[first..].iter();
+        let mut hasher = DefaultHasher::new();
+        let mut is_linked = false;
+        for link in links.take_while(|link| link.start < range.end) {
+            if let Some(target) = self.defined(&link.label) {
+                (&link.label, target).hash(&mut hasher);
+                is_linked = true;
+            }
+        }
+        match is_linked {
+            true => Version(version ^ hasher.finish()),
+            false => Version(version),
+        }
+    }
+}
+
+// ========================================================================
+// Outline Implementations
+// ========================================================================
+
+impl Outline {
+    /// The outline of `source`, which starts at byte `offset` of a longer
+    /// one, where its places are counted from.
+    fn read(source: &str, offset: usize) -> Self {
+        let mut undefined = Vec::new();
+        let note = |link: BrokenLink<'_>| -> Option<(CowStr<'_>, CowStr<'_>)> {
+            let start = offset + link.span.start;
+            undefined.extend(Reference::new(link.link_type, &link.reference, start));
+            None
+        };
+        let parser = Parser::new_with_broken_link_callback(source, EXTENSIONS, Some(note));
+        let defined = parser.reference_definitions().iter();
+        let mut definitions: Vec<Definition> = defined
+            .map(|(label, definition)| Definition {
+                label: normalized(label),
+                start: offset + definition.span.start,
+                target: definition.dest.to_string(),
+            })
+            .collect();
+        definitions.sort_by_key(|definition| definition.start);
+        let (starts, mut references) = read_events(source, offset, parser.into_offset_iter());
+        references.append(&mut undefined);
+        references.sort_by_key(|reference| reference.start);
+        Self {
+            definitions,
+            references,
+            starts,
+        }
+    }
+}
+
+// ========================================================================
+// Reference Implementations
+// ========================================================================
+
+impl Reference {
+    /// The link of `kind` naming `label` at byte `start`, or `None` for a
+    /// link that holds its own address.
+    fn new(kind: LinkType, label: &str, start: usize) -> Option<Self> {
+        let is_explicit = match kind {
+            LinkType::Reference
+            | LinkType::ReferenceUnknown
+            | LinkType::Collapsed
+            | LinkType::CollapsedUnknown => true,
+            LinkType::Shortcut | LinkType::ShortcutUnknown => false,
+            LinkType::Autolink | LinkType::Email | LinkType::Inline | LinkType::WikiLink { .. } => {
+                return None;
+            }
+        };
+        Some(Self {
+            is_explicit,
+            label: normalized(label),
+            start,
+        })
     }
 }
 
@@ -119,14 +296,31 @@ impl MarkdownBlocks {
 // Functions
 // ========================================================================
 
+/// `label` as two that are the same are written: in one case, its blanks one
+/// space each.
+fn normalized(label: &str) -> String {
+    let words: Vec<&str> = label.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
 /// The byte where each top-level block of `source` starts, at the start of
-/// its line; the first is 0 whenever there is a block.
-fn top_level_starts(source: &str) -> Vec<usize> {
+/// its line, the first at 0 whenever there is a block, and the links that
+/// take a definition of its own, from its `events`; both counted from
+/// `offset`.
+fn read_events<'a>(
+    source: &str,
+    offset: usize,
+    events: impl Iterator<Item = (Event<'a>, Range<usize>)>,
+) -> (Vec<usize>, Vec<Reference>) {
     let mut starts = Vec::new();
+    let mut references = Vec::new();
     let mut depth = 0usize;
-    for (event, range) in Parser::new_ext(source, EXTENSIONS).into_offset_iter() {
+    for (event, range) in events {
         let opens = match event {
-            Event::Start(_) => {
+            Event::Start(tag) => {
+                if let Tag::Link { link_type, id, .. } | Tag::Image { link_type, id, .. } = tag {
+                    references.extend(Reference::new(link_type, &id, offset + range.start));
+                }
                 depth += 1;
                 depth == 1
             }
@@ -152,10 +346,10 @@ fn top_level_starts(source: &str) -> Vec<usize> {
             } else {
                 line_start(source, range.start)
             };
-            starts.push(start);
+            starts.push(offset + start);
         }
     }
-    starts
+    (starts, references)
 }
 
 /// Whether the line above the one byte `offset` of `source` is on is blank,
@@ -184,13 +378,28 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::style::Theme;
     use crate::text::{Line, render_markdown};
 
-    /// The plain rows of `source` rendered at `width` in the dark theme.
-    fn rows(source: &str, width: u16) -> Vec<String> {
-        let text = render_markdown(source, width, &Theme::dark());
-        text.lines.iter().map(Line::plain).collect()
+    /// The plain rows of `text`, each with the addresses it links to.
+    fn rows(text: &Text) -> Vec<String> {
+        let row = |line: &Line| {
+            let links = line.spans.iter().filter_map(|span| span.link.as_deref());
+            links.fold(line.plain(), |row, link| row + " -> " + link)
+        };
+        text.lines.iter().map(row).collect()
+    }
+
+    /// The rows of each block of `source`, read up to each of `ends` in turn.
+    fn rows_apart(source: &str, ends: &[usize], width: u16) -> Vec<Vec<String>> {
+        let mut blocks = MarkdownBlocks::new();
+        for end in ends {
+            blocks.update(&source[..*end]);
+        }
+        let options = MarkdownOptions::default();
+        let render = |index| blocks.render(source, index, width, &Theme::dark(), &options);
+        (0..blocks.len())
+            .map(|index| rows(&render(index)))
+            .collect()
     }
 
     /// The blocks `source` read at once.
@@ -239,8 +448,26 @@ mod tests {
         assert_ne!(blocks.version(1), before);
     }
 
+    #[test]
+    fn test_link_takes_an_address_that_arrives_later_and_waits_for_it() {
+        let mut blocks = MarkdownBlocks::new();
+        let mut source = String::from("see [docs][Site  A], a[0]\n\nb\n\nc\n\nd");
+        blocks.update(&source);
+        assert_eq!(blocks.settled(), 0, "the first block waits");
+        let before: Vec<Version> = (0..4).map(|index| blocks.version(index)).collect();
+        source.push_str("\n\n[site a]: https://a.example\n\ne");
+        blocks.update(&source);
+        assert_eq!(blocks.settled(), 3, "brackets alone wait for nothing");
+        let after: Vec<Version> = (0..4).map(|index| blocks.version(index)).collect();
+        assert_ne!(after[0], before[0]);
+        assert_eq!(after[1..3], before[1..3], "only the block with the link");
+        let options = MarkdownOptions::default();
+        let text = blocks.render(&source, 0, 40, &Theme::dark(), &options);
+        assert_eq!(rows(&text), ["see docs, a[0] -> https://a.example"]);
+    }
+
     /// Well-formed top-level blocks a generated source is built from.
-    const SNIPPETS: [&str; 10] = [
+    const SNIPPETS: [&str; 13] = [
         "# Title *em*",
         "para with *em* and `code`\nand a second line",
         "- a\n- b\n  - c",
@@ -251,6 +478,9 @@ mod tests {
         "| a | b |\n|---|:-:|\n| 1 | 2 |",
         "    indented code",
         "- [x] task",
+        "see [docs][1], ![a *b*][] and [Site]",
+        "[1]: https://a.example\n[A *b*]: https://b.example",
+        "[site]: https://c.example 'title'",
     ];
 
     /// A source of the snippets picked by `picks`, a blank line apart.
@@ -273,12 +503,17 @@ mod tests {
             ends.sort_unstable();
             ends.push(source.len());
             let mut blocks = MarkdownBlocks::new();
-            for end in ends {
-                blocks.update(&source[..end]);
+            for end in &ends {
+                blocks.update(&source[..*end]);
             }
             let mut fresh = MarkdownBlocks::new();
             fresh.update(&source);
-            prop_assert_eq!(blocks, fresh);
+            prop_assert_eq!(&blocks.starts, &fresh.starts);
+            prop_assert_eq!(&blocks.definitions, &fresh.definitions);
+            prop_assert_eq!(
+                rows_apart(&source, &ends, 40),
+                rows_apart(&source, &[source.len()], 40)
+            );
         }
 
         #[test]
@@ -290,12 +525,17 @@ mod tests {
             ends.sort_unstable();
             ends.push(source.len());
             let mut blocks = MarkdownBlocks::new();
-            for end in ends {
-                blocks.update(&source[..end]);
+            for end in &ends {
+                blocks.update(&source[..*end]);
             }
             let mut fresh = MarkdownBlocks::new();
             fresh.update(&source);
-            prop_assert_eq!(blocks, fresh);
+            prop_assert_eq!(&blocks.starts, &fresh.starts);
+            prop_assert_eq!(&blocks.definitions, &fresh.definitions);
+            prop_assert_eq!(
+                rows_apart(&source, &ends, 40),
+                rows_apart(&source, &[source.len()], 40)
+            );
         }
 
         #[test]
@@ -303,12 +543,11 @@ mod tests {
             picks in prop::collection::vec(any::<usize>(), 1..12),
             width in 8u16..60,
         ) {
-            let source = source_of(&picks);
-            let parts: Vec<Vec<String>> = blocks_of(&source)
-                .into_iter()
-                .map(|block| rows(block, width))
-                .collect();
-            prop_assert_eq!(parts.join(&String::new()), rows(&source, width));
+            // A block first, since definitions alone make none.
+            let source = format!("start\n\n{}", source_of(&picks));
+            let parts = rows_apart(&source, &[source.len()], width);
+            let whole = render_markdown(&source, width, &Theme::dark());
+            prop_assert_eq!(parts.join(&String::new()), rows(&whole));
         }
     }
 }

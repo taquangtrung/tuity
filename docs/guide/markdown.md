@@ -235,8 +235,8 @@ assert_eq!(log.reply_of(1), 0);
 
 `reply_of(index)` maps a transcript block, as a click reports it, back to its reply. `examples/markdown.rs` streams its replies this way.
 
-In an inline viewport, `MarkdownLog` marks each block final as soon as more text can no longer change it, so a long reply moves to the scrollback a block at a time while it is still streaming (see [committing to scrollback](fullscreen-vs-inline.md#committing-to-scrollback)).
+In an inline viewport, `MarkdownLog` marks each block final as soon as more text can no longer change it, so a long reply moves to the scrollback a block at a time while it is still streaming (see [committing to scrollback](fullscreen-vs-inline.md#committing-to-scrollback)). A block with a link such as `[docs][1]` waits for the address or the end of the reply, and so do the blocks after it.
 
 ### With your own source
 
-An app with its own source can split replies with `MarkdownBlocks`, which `MarkdownLog` is built on. Call `update` as the reply grows, then give each block `range(index)` of the text to render and `version(index)` as its version. A link whose reference definition is in another block stays unresolved.
+An app with its own source can split replies with `MarkdownBlocks`, which `MarkdownLog` is built on. Call `update` as the reply grows, then build each block with `render(text, index, ..)` and give it `version(index)` as its version. A link such as `[docs][1]` finds its address in any block, and its block gets a new version when the address arrives.

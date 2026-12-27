@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::style::Theme;
 #[cfg(feature = "syntax-core")]
 use crate::text::SyntaxHighlighter;
-use crate::text::{BlockId, MarkdownBlocks, MarkdownOptions, Text, Version, render_markdown_with};
+use crate::text::{BlockId, MarkdownBlocks, MarkdownOptions, Text, Version};
 
 use super::source::TranscriptSource;
 
@@ -142,13 +142,6 @@ impl MarkdownLog {
         let reply = reply.checked_sub(1).expect("a block index within the log");
         (reply, index - self.replies[reply].first)
     }
-
-    /// The Markdown transcript block `index` shows.
-    fn markdown(&self, index: usize) -> &str {
-        let (reply, block) = self.locate(index);
-        let reply = &self.replies[reply];
-        &reply.text[reply.blocks.range(block)]
-    }
 }
 
 impl TranscriptSource for MarkdownLog {
@@ -169,7 +162,9 @@ impl TranscriptSource for MarkdownLog {
     }
 
     fn build(&self, index: usize, width: u16, theme: &Theme) -> Text {
-        render_markdown_with(self.markdown(index), width, theme, &self.options)
+        let (reply, block) = self.locate(index);
+        let Reply { blocks, text, .. } = &self.replies[reply];
+        blocks.render(text, block, width, theme, &self.options)
     }
 
     fn gap(&self, index: usize) -> u16 {
