@@ -85,6 +85,7 @@ let theme = Theme::dark().with_style(Role::Custom("markdown.quote"), italic);
 
 - `without_heading_marks()` leaves out the `#` marks, for a theme that styles each heading level.
 - `with_source_spacing()` puts a blank line between blocks only where the source has one, so text can sit right above its code. Without it, blocks are always apart.
+- `with_source_numbers()` shows each list number as written. Without it, a list counts on from its first number, as CommonMark asks.
 - `with_link_targets()` shows a link's address after its text, for terminals without hyperlinks. A link whose text is its address shows it once.
 
 ## Line breaks

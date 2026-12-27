@@ -144,6 +144,9 @@ pub struct MarkdownOptions {
     /// Whether a line break in a paragraph is kept, as chat apps show it,
     /// rather than read as a space, as CommonMark does.
     pub keeps_line_breaks: bool,
+    /// Whether each number of an ordered list shows as the source has it,
+    /// rather than counted on from the first.
+    pub keeps_source_numbers: bool,
     /// Whether blocks are apart by a blank line only where the source has
     /// one, rather than always.
     pub keeps_source_spacing: bool,
@@ -270,6 +273,13 @@ impl MarkdownOptions {
         self
     }
 
+    /// These options with list numbers shown as the source has them.
+    #[must_use]
+    pub fn with_source_numbers(mut self) -> Self {
+        self.keeps_source_numbers = true;
+        self
+    }
+
     /// These options with a blank line between blocks only where the source
     /// has one.
     #[must_use]
@@ -330,7 +340,7 @@ impl<'t> Renderer<'t> {
             self.space_block(range.start);
         }
         match event {
-            Event::Start(tag) => self.open(tag),
+            Event::Start(tag) => self.open(tag, range),
             Event::End(tag) => self.close(tag),
             Event::Text(text) => self.push_text(&text),
             Event::Code(code) | Event::InlineMath(code) | Event::DisplayMath(code) => {
@@ -367,8 +377,8 @@ impl<'t> Renderer<'t> {
         }
     }
 
-    /// Opens the block or inline `tag`.
-    fn open(&mut self, tag: Tag<'_>) {
+    /// Opens the block or inline `tag`, read from the bytes `range`.
+    fn open(&mut self, tag: Tag<'_>, range: &Range<usize>) {
         match tag {
             Tag::Heading { level, .. } => {
                 let depth = heading_depth(level);
@@ -390,7 +400,7 @@ impl<'t> Renderer<'t> {
                 self.flush_inline();
                 self.lists.push(start);
             }
-            Tag::Item => self.open_item(),
+            Tag::Item => self.open_item(range),
             Tag::Table(alignments) => {
                 self.flush_inline();
                 self.table = Some(Table {
@@ -498,12 +508,20 @@ impl<'t> Renderer<'t> {
         self.links.pop();
     }
 
-    /// Opens a list item, numbered when its list is ordered.
-    fn open_item(&mut self) {
+    /// Opens the list item at the bytes `range`, numbered when its list is
+    /// ordered.
+    fn open_item(&mut self, range: &Range<usize>) {
         self.flush_inline();
         let marker = match self.lists.last_mut() {
             Some(Some(number)) => {
-                let marker = format!("{number}{ORDERED_SUFFIX}");
+                let written = match self.options.keeps_source_numbers {
+                    true => leading_digits(&self.source[range.clone()]),
+                    false => "",
+                };
+                let marker = match written.is_empty() {
+                    true => format!("{number}{ORDERED_SUFFIX}"),
+                    false => format!("{written}{ORDERED_SUFFIX}"),
+                };
                 *number += 1;
                 marker
             }
@@ -1036,6 +1054,13 @@ fn heading_depth(level: HeadingLevel) -> usize {
     }
 }
 
+/// The digits `item` starts with, blanks before them aside.
+fn leading_digits(item: &str) -> &str {
+    let item = item.trim_start();
+    let end = item.find(|c: char| !c.is_ascii_digit());
+    &item[..end.unwrap_or(item.len())]
+}
+
 /// The columns `spans` take side by side.
 fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(Span::width).sum()
@@ -1290,6 +1315,17 @@ mod tests {
     #[test]
     fn test_ordered_list_counts_from_its_start() {
         assert_eq!(rows("3. a\n4. b\n5. c", 80), ["3. a", "4. b", "5. c"]);
+    }
+
+    #[test]
+    fn test_source_numbers_show_as_written_at_every_depth() {
+        let options = MarkdownOptions::default().with_source_numbers();
+        let source = "1. a\n1. b\n   1. x\n   1. y\n10. c";
+        let text = render_markdown_with(source, 80, &Theme::dark(), &options);
+        assert_eq!(
+            drawn(&text, 80),
+            ["1. a", "1. b", "   1. x", "   1. y", "10. c"]
+        );
     }
 
     #[test]
