@@ -85,6 +85,8 @@ pub struct Transcript {
     cache: LayoutCache,
     /// The leading blocks committed to scrollback, no longer shown.
     committed: usize,
+    /// The rows at the bottom of the view the app draws over.
+    covered: u16,
     /// Whether it has the keyboard.
     focused: bool,
     /// The block the view tier last asked for.
@@ -250,6 +252,7 @@ impl Transcript {
             autoscroll: None,
             cache: LayoutCache::new(),
             committed: 0,
+            covered: 0,
             focused: false,
             followed: None,
             found: None,
@@ -327,6 +330,13 @@ impl Transcript {
     /// [`Transcript::scroll_to_block`].
     pub fn reveal_block(&mut self, id: BlockId) {
         self.target = Some(Target::Reveal(id));
+    }
+
+    /// Counts the last `rows` rows of the view as covered from now on, as
+    /// by a line the app draws over them: [`Transcript::reveal_block`] and
+    /// a search bring what they show clear of them, where the end allows.
+    pub fn set_covered_rows(&mut self, rows: u16) {
+        self.covered = rows;
     }
 
     /// Scrolls to block `id` when it is not the one last asked for here.
@@ -737,17 +747,18 @@ impl Transcript {
             .map_or(0, |position| position.row);
         let row = self.rows.prefix(index) + row_in_block;
         let shown = top.map_or(0, |(index, row)| self.rows.prefix(index) + row);
+        let clear = height.saturating_sub(usize::from(self.covered)).max(1);
         let offset = match target {
             Target::Block(_) => row,
-            Target::Match(_) if (shown..shown + height).contains(&row) => shown,
-            Target::Match(_) => row.saturating_sub(height / 2),
+            Target::Match(_) if (shown..shown + clear).contains(&row) => shown,
+            Target::Match(_) => row.saturating_sub(clear / 2),
             Target::Reveal(_) => {
                 let rows = self
                     .cache
                     .get(id)
                     .map_or(0, |block| block.layout.row_count());
                 // The least that shows its end, but never past its start.
-                let with_end = (row + rows).saturating_sub(height).min(row);
+                let with_end = (row + rows).saturating_sub(clear).min(row);
                 shown.clamp(with_end, row)
             }
         };
@@ -2068,6 +2079,25 @@ mod tests {
         assert_eq!(reveal(16), "block 11 says hello", "one row down");
         assert_eq!(reveal(40), "block 35 says hello", "far down, at the bottom");
         assert_eq!(reveal(3), "block 3 says hello", "far up, at the top");
+    }
+
+    #[test]
+    fn test_reveal_and_search_stay_clear_of_covered_rows() {
+        let source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.transcript.set_covered_rows(1);
+        harness.draw(&source);
+        harness.transcript.scroll_to_block(BlockId(10));
+        harness.draw(&source);
+        harness.transcript.reveal_block(BlockId(14));
+        assert_eq!(harness.draw(&source)[0], "block 10 says hello");
+        harness.transcript.reveal_block(BlockId(15));
+        assert_eq!(harness.draw(&source)[0], "block 11 says hello");
+        harness.transcript.set_query("block 16");
+        harness.transcript.find_next(&source);
+        let rows = harness.draw(&source);
+        let row = rows.iter().position(|row| row.starts_with("block 16"));
+        assert!(row.is_some_and(|row| row < 5), "{rows:?}");
     }
 
     #[test]
