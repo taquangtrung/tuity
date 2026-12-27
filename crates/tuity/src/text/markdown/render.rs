@@ -30,6 +30,9 @@ const ORDERED_SUFFIX: &str = ". ";
 /// The bar before each row of a block quote or of framed code.
 const BAR: &str = "│ ";
 
+/// The indent that makes text a code block in CommonMark.
+const CODE_INDENT: &str = "    ";
+
 /// The marker of a task list item that is done.
 const TASK_DONE: &str = "[x] ";
 
@@ -141,6 +144,9 @@ pub struct MarkdownOptions {
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax-core")]
     pub highlighter: Option<Arc<SyntaxHighlighter>>,
+    /// Whether a block indented by four columns is text, shown line by line
+    /// with its indent, rather than code; only fences make code then.
+    pub ignores_indented_code: bool,
     /// Whether a line break in a paragraph is kept, as chat apps show it,
     /// rather than read as a space, as CommonMark does.
     pub keeps_line_breaks: bool,
@@ -166,6 +172,8 @@ struct Renderer<'t> {
     code_language: Option<String>,
     /// The open list items and block quotes, outermost first.
     containers: Vec<Container>,
+    /// Whether the open code block is indented text to show as text.
+    indented_text: bool,
     /// The spans of the paragraph, heading, or cell being built.
     inline: Vec<Span>,
     /// Highlights code blocks whose fence names a language, if set.
@@ -243,6 +251,13 @@ impl MarkdownOptions {
         self
     }
 
+    /// These options with indented blocks read as text, not as code.
+    #[must_use]
+    pub fn without_indented_code(mut self) -> Self {
+        self.ignores_indented_code = true;
+        self
+    }
+
     /// These options with the `#` marks of headings left out.
     #[must_use]
     pub fn without_heading_marks(mut self) -> Self {
@@ -314,6 +329,7 @@ impl<'t> Renderer<'t> {
             code: None,
             code_language: None,
             containers: Vec::new(),
+            indented_text: false,
             inline: Vec::new(),
             #[cfg(feature = "syntax-core")]
             highlighter: options.highlighter.as_deref(),
@@ -547,6 +563,8 @@ impl<'t> Renderer<'t> {
     fn open_code(&mut self, kind: CodeBlockKind<'_>) {
         self.flush_inline();
         self.code = Some(String::new());
+        self.indented_text =
+            self.options.ignores_indented_code && matches!(kind, CodeBlockKind::Indented);
         self.code_language = match kind {
             CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(sanitize_label),
             CodeBlockKind::Indented => None,
@@ -557,6 +575,10 @@ impl<'t> Renderer<'t> {
     /// language its fence names, if any, on a line of its own, then one line
     /// per line of its text.
     fn close_code(&mut self) {
+        if mem::take(&mut self.indented_text) {
+            self.close_indented_text();
+            return;
+        }
         if self.options.framed_code {
             self.close_framed_code();
             return;
@@ -576,6 +598,44 @@ impl<'t> Renderer<'t> {
         }
         self.code_language = None;
         self.owe_gap();
+    }
+
+    /// Closes an indented block shown as text: each line on its own, under
+    /// the indent the source gives it.
+    fn close_indented_text(&mut self) {
+        let block = self.code.take().unwrap_or_default();
+        for line in block.trim_end().split('\n') {
+            let text = line.trim_start();
+            let style = self.style();
+            if !text.is_empty() {
+                let extra = &line[..line.len() - text.len()];
+                self.push_span(&format!("{CODE_INDENT}{extra}"), style);
+            }
+            let indent = Span::raw(" ".repeat(spans_width(&self.inline)));
+            self.push_line_text(text);
+            let line = Line::new(mem::take(&mut self.inline));
+            self.emit_line(line.with_prefix(Prefix::new(Vec::new(), vec![indent])));
+        }
+        self.owe_gap();
+    }
+
+    /// Adds `text`, one line, to the inline run: its inline markup rendered
+    /// when it reads as a paragraph, else as written, as for `- a`.
+    fn push_line_text(&mut self, text: &str) {
+        let events: Vec<Event<'_>> = Parser::new_ext(text, EXTENSIONS).collect();
+        let [
+            Event::Start(Tag::Paragraph),
+            inline @ ..,
+            Event::End(TagEnd::Paragraph),
+        ] = &events[..]
+        else {
+            let style = self.style();
+            self.push_span(text, style);
+            return;
+        };
+        for event in inline {
+            self.apply(event.clone(), &(0..0));
+        }
     }
 
     /// Closes a code block inside a frame.
@@ -1367,6 +1427,33 @@ mod tests {
     }
 
     #[test]
+    fn test_indented_text_keeps_its_indent_and_markup_but_fences_stay_code() {
+        let options = MarkdownOptions::default().without_indented_code();
+        let source = "a\n\n    some *long* words\n      - b\n\n- c\n\n  d\n\n```\n    e\n```";
+        let text = render_markdown_with(source, 14, &Theme::dark(), &options);
+        assert_eq!(
+            drawn(&text, 14),
+            [
+                "a",
+                "",
+                "    some long",
+                "    words",
+                "      - b",
+                "",
+                "• c",
+                "",
+                "  d",
+                "",
+                "    e",
+            ]
+        );
+        let code = Some(Theme::dark().style(CODE_ROLE));
+        let style = |line: usize| text.lines[line].spans.last().map(|span| span.style);
+        assert_ne!(style(2), code);
+        assert_eq!(style(9), code);
+    }
+
+    #[test]
     fn test_fence_language_is_a_dim_label_only_when_named() {
         let label = span_of(
             "```python extra words
@@ -1572,7 +1659,7 @@ x = 1
         fn test_any_input_renders_without_panicking(source in "[-> *`#|:~\\[\\]()a-z0-9 \n]{0,120}", width in 0u16..40) {
             render_markdown(&source, width, &Theme::dark());
             framed(&source, width);
-            let options = MarkdownOptions::default().with_framed_code().with_source_spacing();
+            let options = MarkdownOptions::default().with_framed_code().with_source_spacing().without_indented_code();
             render_markdown_with(&source, width, &Theme::dark(), &options);
         }
 

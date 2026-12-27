@@ -25,6 +25,7 @@
 - Add the custom roles `syntax.operator` and `syntax.punctuation`.
 - Add `MarkdownOptions::with_source_spacing`, to space blocks as the source does.
 - Add `MarkdownOptions::with_source_numbers`, to show list numbers as written.
+- Add `MarkdownOptions::without_indented_code`, to read indented blocks as text.
 - Add custom roles for each part of rendered Markdown, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
