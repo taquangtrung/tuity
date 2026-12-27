@@ -7,11 +7,13 @@ use pulldown_cmark::CodeBlockKind;
 use super::options::MarkdownOptions;
 use super::parts::{CODE_ROLE, FRAME_PART, RULE, RULE_ROLE, part_style};
 use crate::style::{Role, Theme};
+#[cfg(feature = "syntax-core")]
+use crate::text::render_diff_highlighted;
 use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax-core")]
 use crate::text::syntax::SyntaxHighlighter;
 use crate::text::width::{truncate, width};
-use crate::text::{DiffOptions, Line, Prefix, Span, render_diff};
+use crate::text::{DiffOptions, Line, Prefix, Span, Text, render_diff};
 
 // ========================================================================
 // Constants
@@ -127,7 +129,7 @@ impl CodeBlock {
     pub(super) fn framed_lines(&self, look: &CodeLook<'_>) -> Vec<Line> {
         let language = self.language.as_deref();
         let lines = match language.is_some_and(|name| DIFF_LANGUAGES.contains(&name)) {
-            true => render_diff(self.code(), look.theme, DiffOptions::default()).lines,
+            true => self.diff(look).lines,
             false => self.lines(look).into_iter().map(Line::new).collect(),
         };
         let band = look.theme.style(Role::CodeBlock);
@@ -171,6 +173,17 @@ impl CodeBlock {
             false => FRAME_BOTTOM,
         };
         frame_rule(corner, None, room, look.theme)
+    }
+
+    /// The code as a diff, its files highlighted when there is a
+    /// highlighter.
+    fn diff(&self, look: &CodeLook<'_>) -> Text {
+        let options = DiffOptions::default();
+        #[cfg(feature = "syntax-core")]
+        if let Some(highlighter) = look.highlighter {
+            return render_diff_highlighted(self.code(), None, look.theme, options, highlighter);
+        }
+        render_diff(self.code(), look.theme, options)
     }
 
     /// The code, without the newline that ends it.

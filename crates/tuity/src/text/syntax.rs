@@ -2,6 +2,7 @@
 //! with `syntactic` or an app's own.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::{fmt, iter};
@@ -96,6 +97,9 @@ pub struct GrammarError {
     /// What is wrong with it.
     source: syntactic::Error,
 }
+
+/// The bytes of each piece of a line, and its style.
+pub(crate) type StyledRanges = Vec<(Range<usize>, Style)>;
 
 /// What highlighting keeps between calls, behind one lock.
 #[derive(Default)]
@@ -221,6 +225,30 @@ impl SyntaxHighlighter {
                 block.spans.push(spans);
             }
             block.spans.clone()
+        })
+    }
+
+    /// The bytes of each piece of the lines `wanted` of `code`, written in
+    /// `language`, and its style to lay over the text's own; `None` when no
+    /// grammar knows `language`.
+    pub(crate) fn styled_ranges(
+        &self,
+        language: &str,
+        code: &[&str],
+        wanted: Range<usize>,
+        theme: &Theme,
+    ) -> Option<Vec<StyledRanges>> {
+        self.with_block(language, code, Style::new(), theme, |block| {
+            let wanted = wanted.start..wanted.end.min(block.text.len());
+            let lines = wanted.map(|index| {
+                let tokens = block.text.tokens(index).iter();
+                let pieces = tokens.map(|token| {
+                    let style = self.token_style(token, Style::new(), &block.styles);
+                    (token.start..token.end, style)
+                });
+                pieces.collect()
+            });
+            lines.collect()
         })
     }
 

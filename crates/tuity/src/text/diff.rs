@@ -2,10 +2,14 @@
 //! right edge, with the words that changed inside them marked.
 
 use std::ops::Range;
+#[cfg(feature = "syntax-core")]
+use std::path::Path;
 use std::sync::Arc;
 
 use super::sanitize::{SanitizeOptions, sanitize_from};
 use super::styled::{Line, Prefix, Span, Text};
+#[cfg(feature = "syntax-core")]
+use super::syntax::SyntaxHighlighter;
 use super::width::width;
 use super::word::is_word_char;
 use crate::style::{Role, Style, Theme};
@@ -30,6 +34,14 @@ const HUNK_ROLE: Role = Role::Info;
 
 /// The role of line numbers.
 const NUMBER_ROLE: Role = Role::Dim;
+
+/// What starts the header naming the old file, and the new one.
+#[cfg(feature = "syntax-core")]
+const FILE_MARKS: [&str; 2] = ["--- ", "+++ "];
+
+/// The name a diff gives a file on the side it does not exist.
+#[cfg(feature = "syntax-core")]
+const NO_FILE: &str = "/dev/null";
 
 // ========================================================================
 // Data Structures
@@ -69,6 +81,9 @@ struct Row<'a> {
     new: Option<usize>,
     /// Its number in the old file.
     old: Option<usize>,
+    /// The bytes of its highlighted pieces and their styles, covering the
+    /// text; empty when it is not highlighted.
+    styled: Vec<(Range<usize>, Style)>,
     /// Its text, without the diff's marker.
     text: &'a str,
 }
@@ -177,6 +192,7 @@ impl<'a> Row<'a> {
             kind,
             new: None,
             old: None,
+            styled: Vec::new(),
             text,
         };
         if line.starts_with("@@") {
@@ -261,13 +277,25 @@ impl<'a> Row<'a> {
             column = end;
             spans.push(Span::styled(clean.into_owned(), style));
         };
-        let mut start = 0;
-        for word in &self.changed {
-            push(start..word.start, Style::new());
-            push(word.clone(), word_style);
-            start = word.end;
+        let whole = [(0..self.text.len(), Style::new())];
+        let pieces = match self.styled.is_empty() {
+            true => &whole[..],
+            false => &self.styled[..],
+        };
+        let mut words = self.changed.iter().peekable();
+        for (piece, style) in pieces {
+            let mut start = piece.start;
+            while let Some(word) = words.peek().filter(|word| word.start < piece.end) {
+                push(start..word.start.max(start), *style);
+                start = word.end.min(piece.end);
+                push(word.start.max(piece.start)..start, style.patch(word_style));
+                if word.end > piece.end {
+                    break;
+                }
+                words.next();
+            }
+            push(start..piece.end, *style);
         }
-        push(start..self.text.len(), Style::new());
         let mut line = Line::new(spans).with_style(line_style);
         line.prefix = prefix.map(Arc::new);
         match self.kind {
@@ -287,14 +315,41 @@ impl<'a> Row<'a> {
 /// changed in [`Role::AddedWord`] and [`Role::RemovedWord`].
 ///
 /// Lines without any header, as a snippet of `+` and `-` lines, render the
-/// same, unnumbered. Numbers are a prefix, so a copy leaves them out. Tabs are expanded and control characters made visible.
+/// same, unnumbered. Numbers are a prefix, so a copy leaves them out. Tabs
+/// are expanded and control characters made visible.
 pub fn render_diff(diff: &str, theme: &Theme, options: DiffOptions) -> Text {
+    render_rows(read_rows(diff), theme, options)
+}
+
+/// `diff` rendered as [`render_diff`] does, its code highlighted by
+/// `highlighter`: each file in the language its name in the diff tells, and
+/// lines under no file name in `language`, if any.
+#[cfg(feature = "syntax-core")]
+pub fn render_diff_highlighted(
+    diff: &str,
+    language: Option<&str>,
+    theme: &Theme,
+    options: DiffOptions,
+    highlighter: &SyntaxHighlighter,
+) -> Text {
+    let mut rows = read_rows(diff);
+    highlight_rows(&mut rows, language, theme, highlighter);
+    render_rows(rows, theme, options)
+}
+
+/// The rows of `diff`, their changed words marked.
+fn read_rows(diff: &str) -> Vec<Row<'_>> {
     let mut position = None;
     let mut rows: Vec<Row<'_>> = diff
         .lines()
         .map(|line| Row::read(line, &mut position))
         .collect();
     mark_changed_words(&mut rows);
+    rows
+}
+
+/// `rows` as text in `theme`'s styles.
+fn render_rows(mut rows: Vec<Row<'_>>, theme: &Theme, options: DiffOptions) -> Text {
     let last_number = rows
         .iter()
         .flat_map(|row| [row.old, row.new])
@@ -310,6 +365,82 @@ pub fn render_diff(diff: &str, theme: &Theme, options: DiffOptions) -> Text {
         .iter()
         .map(|row| row.line(row.numbers(numbers, number_width), theme));
     Text::new(lines.collect())
+}
+
+/// Highlights the code of `rows`, a hunk at a time, since what lies between
+/// two is not in the diff: the old file's lines and the new file's are each
+/// read in full, so a comment opened on a changed line colours the rest.
+#[cfg(feature = "syntax-core")]
+fn highlight_rows(
+    rows: &mut [Row<'_>],
+    language: Option<&str>,
+    theme: &Theme,
+    highlighter: &SyntaxHighlighter,
+) {
+    let mut language = language;
+    let is_code = |row: &Row<'_>| {
+        let kind = row.kind;
+        matches!(kind, RowKind::Added | RowKind::Context | RowKind::Removed)
+    };
+    let mut start = 0;
+    while start < rows.len() {
+        let row = &rows[start];
+        if row.kind == RowKind::Header {
+            language = named_file(row.text)
+                .map_or(language, |path| highlighter.language_of(Path::new(path)));
+        }
+        let run = rows[start..]
+            .iter()
+            .take_while(|row| is_code(row) || row.kind == RowKind::Note);
+        let end = start + run.count();
+        if let Some(language) = language.filter(|_| start < end) {
+            let hunk = &mut rows[start..end];
+            for (side, other) in [
+                (RowKind::Removed, RowKind::Added),
+                (RowKind::Added, RowKind::Removed),
+            ] {
+                highlight_side(hunk, side, other, language, theme, highlighter);
+            }
+        }
+        start = end.max(start + 1);
+    }
+}
+
+/// Highlights the rows of `hunk` one file has, those of kind `side` and the
+/// context, reading past the `other` file's; a side with no row of its own
+/// is skipped unless it is the new file's, which the context is shown from.
+#[cfg(feature = "syntax-core")]
+fn highlight_side(
+    hunk: &mut [Row<'_>],
+    side: RowKind,
+    other: RowKind,
+    language: &str,
+    theme: &Theme,
+    highlighter: &SyntaxHighlighter,
+) {
+    if side == RowKind::Removed && !hunk.iter().any(|row| row.kind == side) {
+        return;
+    }
+    let mut rows: Vec<&mut Row<'_>> = hunk
+        .iter_mut()
+        .filter(|row| row.kind != other && row.kind != RowKind::Note)
+        .collect();
+    let code: Vec<&str> = rows.iter().map(|row| row.text).collect();
+    let styled = highlighter.styled_ranges(language, &code, 0..code.len(), theme);
+    for (row, styled) in rows.iter_mut().zip(styled.into_iter().flatten()) {
+        row.styled = styled;
+    }
+}
+
+/// The path of the file a diff's `header` line names, if it names one.
+#[cfg(feature = "syntax-core")]
+fn named_file(header: &str) -> Option<&str> {
+    let name = FILE_MARKS
+        .iter()
+        .find_map(|mark| header.strip_prefix(mark))?;
+    // `diff -u` writes a time after the name, behind a tab.
+    let name = name.split('\t').next().unwrap_or(name).trim_end();
+    (name != NO_FILE).then_some(name)
 }
 
 /// A hunk header's range, `start,count` or `start` for one line.
@@ -503,6 +634,71 @@ index 1..2 100644
         assert_eq!(marked(&text.lines[6], Role::RemovedWord), ["sum"]);
         assert_eq!(marked(&text.lines[7], Role::AddedWord), ["product"]);
         assert_eq!(text.plain() + "\n", DIFF, "no text is lost");
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn test_highlighted_diff_colours_each_side_and_keeps_the_marks() {
+        let diff = "\
+--- a/lib.rs
++++ b/lib.rs
+@@ -1,4 +1,4 @@
+-/* old
++// new
+ let a = 1;
+-*/ let b = sum(2);
++let b = product(2);
+";
+        let theme = Theme::dark();
+        let highlighter = SyntaxHighlighter::new();
+        let options = DiffOptions::default();
+        let text = render_diff_highlighted(diff, None, &theme, options, &highlighter);
+        assert_eq!(text.plain() + "\n", diff, "no text is lost");
+        let style = |line: usize, content: &str| {
+            let span = text.lines[line]
+                .spans
+                .iter()
+                .find(|span| span.content == content);
+            span.unwrap_or_else(|| panic!("no {content} in {:?}", text.lines[line]))
+                .style
+        };
+        let keyword = theme.style(Role::Accent);
+        assert_eq!(
+            style(5, "let"),
+            keyword,
+            "context is read from the new file"
+        );
+        let comment = theme.style(Role::Dim).patch(theme.style(Role::RemovedWord));
+        assert_eq!(style(6, "*/"), comment, "the old file's comment ends");
+        let function = theme.style(Role::Info);
+        let word = function.patch(theme.style(Role::RemovedWord));
+        assert_eq!(style(6, "sum"), word, "a changed word keeps its colour");
+        let word = function.patch(theme.style(Role::AddedWord));
+        assert_eq!(style(7, "product"), word);
+        assert_eq!(text.lines[7].fill, Some(theme.style(Role::Added)));
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn test_diff_language_follows_the_file_names_and_else_the_one_given() {
+        let theme = Theme::dark();
+        let highlighter = SyntaxHighlighter::new();
+        let is_keyword = |diff: &str, language: Option<&str>| {
+            let options = DiffOptions::default().without_file_headers();
+            let text = render_diff_highlighted(diff, language, &theme, options, &highlighter);
+            text.lines.iter().any(|line| {
+                let style = theme.style(Role::Accent);
+                line.spans
+                    .iter()
+                    .any(|span| span.content == "fn" && span.style == style)
+            })
+        };
+        assert!(is_keyword("+fn f() {}", Some("rust")));
+        assert!(!is_keyword("+fn f() {}", None));
+        let deleted = "--- a/x.rs\t2026\n+++ /dev/null\n@@ -1 +0,0 @@\n-fn f() {}";
+        assert!(is_keyword(deleted, None));
+        let text = "--- a/x.txt\n+++ b/x.txt\n@@ -0,0 +1 @@\n+fn f() {}";
+        assert!(!is_keyword(text, Some("rust")), "the name wins");
     }
 
     #[test]
