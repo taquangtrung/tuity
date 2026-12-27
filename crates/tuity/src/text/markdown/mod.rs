@@ -4,6 +4,7 @@
 
 mod blocks;
 mod code;
+mod math;
 mod options;
 mod parts;
 mod render;
@@ -21,7 +22,10 @@ pub use self::render::{render_markdown, render_markdown_with};
 // Constants
 // ========================================================================
 
-/// The Markdown extensions read beyond CommonMark.
+/// The Markdown extensions read beyond CommonMark. Footnotes are the old
+/// kind, whose references need no definition, since a streamed reply has one
+/// long before the other and in another block.
 const EXTENSIONS: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_OLD_FOOTNOTES)
     .union(Options::ENABLE_STRIKETHROUGH)
     .union(Options::ENABLE_TASKLISTS);

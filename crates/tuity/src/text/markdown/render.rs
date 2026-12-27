@@ -10,6 +10,7 @@ use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 use super::EXTENSIONS;
 use super::blocks::{QUOTE_MARK, follows_blank_line};
 use super::code::{CodeBlock, CodeLook};
+use super::math::superscript;
 use super::options::MarkdownOptions;
 use super::parts::{
     CODE_ROLE, FRAME_PART, HEADING_ROLE, RULE, RULE_ROLE, part_style, spans_width, trim_end,
@@ -57,6 +58,11 @@ const MIN_RULE_WIDTH: u16 = 1;
 
 /// The custom role a theme sets inline code apart from code blocks with.
 const INLINE_CODE_PART: &str = "markdown.inline_code";
+
+/// The role of a numbered footnote's mark, and the custom role a theme sets
+/// it apart with.
+const FOOTNOTE_ROLE: Role = Role::Accent;
+const FOOTNOTE_PART: &str = "markdown.footnote";
 
 /// The custom role a theme styles each heading level with, level 1 first.
 const HEADING_PARTS: [&str; 6] = [
@@ -208,8 +214,12 @@ impl<'t> Renderer<'t> {
                 self.push_span(&html, style);
             }
             Event::FootnoteReference(label) => {
-                let style = self.style();
-                self.push_span(&format!("[^{label}]"), style);
+                let style = match raised_number(&label) {
+                    Some(_) => part_style(self.theme, FOOTNOTE_PART, FOOTNOTE_ROLE),
+                    None => Style::new(),
+                };
+                let style = self.style().patch(style);
+                self.push_span(&footnote_mark(&label), style);
             }
             Event::SoftBreak => {
                 let style = self.style();
@@ -266,6 +276,10 @@ impl<'t> Renderer<'t> {
                 self.lists.push(start);
             }
             Tag::Item => self.open_item(range),
+            Tag::FootnoteDefinition(label) => {
+                self.flush_inline();
+                self.push_item(format!("{} ", footnote_mark(&label)));
+            }
             Tag::Table(alignments) => {
                 self.flush_inline();
                 self.table = Some(Table::new(alignments));
@@ -288,7 +302,6 @@ impl<'t> Renderer<'t> {
             Tag::Paragraph
             | Tag::HtmlBlock
             | Tag::TableCell
-            | Tag::FootnoteDefinition(_)
             | Tag::DefinitionList
             | Tag::DefinitionListTitle
             | Tag::DefinitionListDefinition
@@ -320,6 +333,10 @@ impl<'t> Renderer<'t> {
                 }
             }
             TagEnd::Item => self.close_item(),
+            TagEnd::FootnoteDefinition => {
+                self.close_item();
+                self.owe_gap();
+            }
             TagEnd::Table => self.close_table(),
             TagEnd::TableHead => {
                 if let Some(table) = &mut self.table {
@@ -341,7 +358,6 @@ impl<'t> Renderer<'t> {
             }
             TagEnd::Link | TagEnd::Image => self.close_link(),
             TagEnd::TableRow
-            | TagEnd::FootnoteDefinition
             | TagEnd::DefinitionList
             | TagEnd::DefinitionListDefinition
             | TagEnd::MetadataBlock(_) => {}
@@ -399,6 +415,11 @@ impl<'t> Renderer<'t> {
             }
             Some(None) | None => BULLET.to_owned(),
         };
+        self.push_item(marker);
+    }
+
+    /// Opens a container whose first row starts with `marker`.
+    fn push_item(&mut self, marker: String) {
         let indent = width(&marker);
         self.containers.push(Container::Item(Item {
             indent,
@@ -767,6 +788,7 @@ fn starts_block(event: &Event<'_>) -> bool {
             | Event::Start(
                 Tag::BlockQuote(_)
                     | Tag::CodeBlock(_)
+                    | Tag::FootnoteDefinition(_)
                     | Tag::Heading { .. }
                     | Tag::HtmlBlock
                     | Tag::Item
@@ -775,6 +797,21 @@ fn starts_block(event: &Event<'_>) -> bool {
                     | Tag::Table(_)
             )
     )
+}
+
+/// How a footnote's `label` is shown where it is referred to and before its
+/// text: a number raised, as `¹`, and any other as written.
+fn footnote_mark(label: &str) -> String {
+    let written = || format!("[^{}]", sanitize(label, SanitizeOptions::default()));
+    raised_number(label).unwrap_or_else(written)
+}
+
+/// `label` in raised digits when it is a number.
+fn raised_number(label: &str) -> Option<String> {
+    label
+        .chars()
+        .map(|c| superscript(c).filter(|_| c.is_ascii_digit()))
+        .collect()
 }
 
 /// The number of `#` marks a heading of `level` shows.
@@ -1274,6 +1311,26 @@ x = 1
             "Next",
         ];
         assert_eq!(drawn(&text, 12), expected);
+    }
+
+    #[test]
+    fn test_footnotes_show_raised_marks_and_hang_under_them() {
+        let source = "So[^1] and [^a-z].\n\n[^1]: word\n[^note]: one two three";
+        let text = render_markdown(source, 14, &Theme::dark());
+        let expected = [
+            "So¹ and",
+            "[^a-z].",
+            "",
+            "¹ word",
+            "",
+            "[^note] one",
+            "        two",
+            "        three",
+        ];
+        assert_eq!(drawn(&text, 14), expected);
+        let mark = span_of(source, "¹").style;
+        assert_eq!(mark, Theme::dark().style(Role::Accent));
+        assert_eq!(span_of(source, "[^a-z]").style, Style::new());
     }
 
     #[test]

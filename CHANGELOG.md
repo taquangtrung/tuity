@@ -33,6 +33,7 @@
 - Add `MarkdownOptions::without_indented_code`, to read indented blocks as text.
 - Add `MarkdownOptions::with_dashes_as_rules`, to read `---` under text as a rule.
 - Add `MarkdownOptions::chat`, the options that suit what a chat model writes.
+- Fix footnotes, whose text was lost or shown as written.
 - Add custom roles for each part of rendered Markdown, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
