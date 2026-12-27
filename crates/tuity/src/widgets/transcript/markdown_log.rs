@@ -61,6 +61,13 @@ impl MarkdownLog {
         Self::default()
     }
 
+    /// This log with every reply rendered as `options` ask.
+    #[must_use]
+    pub fn with_options(mut self, options: MarkdownOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     /// This log with code blocks highlighted by `highlighter`, shared since
     /// one holds every grammar.
     #[cfg(feature = "syntax")]

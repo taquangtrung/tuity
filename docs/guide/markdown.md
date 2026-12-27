@@ -75,6 +75,12 @@ let theme = Theme::dark().with_style(Role::Custom("markdown.quote"), italic);
 # drop(theme);
 ```
 
+## Options
+
+`render_markdown_with` takes a `MarkdownOptions`, and `MarkdownLog::new().with_options(options)` renders every reply with one. Line breaks and framed code have sections below. The others:
+
+- `without_heading_marks()` leaves out the `#` marks, for a theme that styles each heading level.
+
 ## Line breaks
 
 A single line break inside a paragraph is read as a space, as CommonMark asks. Chat apps often keep it instead. For that, pass `MarkdownOptions::default().with_line_breaks()` to `render_markdown_with`, or make the log with `MarkdownLog::new().with_line_breaks()`.

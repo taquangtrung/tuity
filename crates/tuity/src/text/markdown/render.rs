@@ -111,6 +111,9 @@ pub struct MarkdownOptions {
     /// right edge. A copy holds the code alone. A fence naming a `diff`
     /// shows as [`render_diff`] renders it.
     pub framed_code: bool,
+    /// Whether headings leave out their `#` marks, for a theme that tells
+    /// the levels apart by style.
+    pub hides_heading_marks: bool,
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax")]
     pub highlighter: Option<Arc<SyntaxHighlighter>>,
@@ -128,21 +131,19 @@ struct Renderer<'t> {
     code_language: Option<String>,
     /// The open list items and block quotes, outermost first.
     containers: Vec<Container>,
-    /// Whether code blocks are framed.
-    framed_code: bool,
     /// The spans of the paragraph, heading, or cell being built.
     inline: Vec<Span>,
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax")]
     highlighter: Option<&'t SyntaxHighlighter>,
-    /// Whether a line break in a paragraph is kept.
-    keeps_line_breaks: bool,
     /// The lines built so far.
     lines: Vec<Line>,
     /// The targets of the open links, innermost last.
     links: Vec<Arc<str>>,
     /// The next number of each open list, `None` for an unordered one.
     lists: Vec<Option<u64>>,
+    /// How it renders, but for the highlighter, which may come alone.
+    options: &'t MarkdownOptions,
     /// A blank line owed before the next block, under the containers
     /// that were open when the last block ended.
     pending_gap: Option<usize>,
@@ -187,6 +188,13 @@ struct Table {
 // ========================================================================
 
 impl MarkdownOptions {
+    /// These options with the `#` marks of headings left out.
+    #[must_use]
+    pub fn without_heading_marks(mut self) -> Self {
+        self.hides_heading_marks = true;
+        self
+    }
+
     /// These options with code blocks framed.
     #[must_use]
     pub fn with_framed_code(mut self) -> Self {
@@ -216,20 +224,19 @@ impl MarkdownOptions {
 // ========================================================================
 
 impl<'t> Renderer<'t> {
-    /// A render at `width` in `theme`'s styles.
-    fn new(width: u16, theme: &'t Theme) -> Self {
+    /// A render at `width` in `theme`'s styles, as `options` ask.
+    fn new(width: u16, theme: &'t Theme, options: &'t MarkdownOptions) -> Self {
         Self {
             code: None,
             code_language: None,
             containers: Vec::new(),
-            framed_code: false,
             inline: Vec::new(),
             #[cfg(feature = "syntax")]
-            highlighter: None,
-            keeps_line_breaks: false,
+            highlighter: options.highlighter.as_deref(),
             lines: Vec::new(),
             links: Vec::new(),
             lists: Vec::new(),
+            options,
             pending_gap: None,
             styles: Vec::new(),
             table: None,
@@ -263,7 +270,7 @@ impl<'t> Renderer<'t> {
             }
             Event::SoftBreak => {
                 let style = self.style();
-                let shown = match self.keeps_line_breaks {
+                let shown = match self.options.keeps_line_breaks {
                     true => "\n",
                     false => " ",
                 };
@@ -289,8 +296,10 @@ impl<'t> Renderer<'t> {
                 let depth = heading_depth(level);
                 let title = self.part_style(HEADING_PARTS[depth - 1], HEADING_ROLE);
                 self.styles.push(title);
-                let mark = HEADING_MARK.to_string().repeat(depth);
-                self.push_span(&format!("{mark} "), title);
+                if !self.options.hides_heading_marks {
+                    let mark = HEADING_MARK.to_string().repeat(depth);
+                    self.push_span(&format!("{mark} "), title);
+                }
             }
             Tag::BlockQuote(_) => {
                 self.flush_inline();
@@ -431,7 +440,7 @@ impl<'t> Renderer<'t> {
     /// language its fence names, if any, on a line of its own, then one line
     /// per line of its text.
     fn close_code(&mut self) {
-        if self.framed_code {
+        if self.options.framed_code {
             self.close_framed_code();
             return;
         }
@@ -820,7 +829,7 @@ impl<'t> Renderer<'t> {
 /// [`TranscriptSource::build`](crate::widgets::TranscriptSource::build) with
 /// the width it is given, so a resize renders the block again.
 pub fn render_markdown(source: &str, width: u16, theme: &Theme) -> Text {
-    render(Renderer::new(width, theme), source)
+    render_markdown_with(source, width, theme, &MarkdownOptions::default())
 }
 
 /// `source` rendered as [`render_markdown`] does, with each code block
@@ -834,7 +843,8 @@ pub fn render_markdown_highlighted(
     theme: &Theme,
     highlighter: &SyntaxHighlighter,
 ) -> Text {
-    let mut renderer = Renderer::new(width, theme);
+    let options = MarkdownOptions::default();
+    let mut renderer = Renderer::new(width, theme, &options);
     renderer.highlighter = Some(highlighter);
     render(renderer, source)
 }
@@ -846,14 +856,7 @@ pub fn render_markdown_with(
     theme: &Theme,
     options: &MarkdownOptions,
 ) -> Text {
-    let mut renderer = Renderer::new(width, theme);
-    renderer.framed_code = options.framed_code;
-    renderer.keeps_line_breaks = options.keeps_line_breaks;
-    #[cfg(feature = "syntax")]
-    {
-        renderer.highlighter = options.highlighter.as_deref();
-    }
-    render(renderer, source)
+    render(Renderer::new(width, theme, options), source)
 }
 
 /// `source` read as Markdown and rendered by `renderer`.
@@ -989,6 +992,13 @@ mod tests {
         assert_eq!(style("block"), Some(theme.style(CODE_ROLE)));
         assert_eq!(style("said"), Some(color(3)));
         assert_eq!(style("after"), Some(Style::new()));
+    }
+
+    #[test]
+    fn test_hidden_heading_marks_leave_the_text_alone() {
+        let options = MarkdownOptions::default().without_heading_marks();
+        let text = render_markdown_with("## C# *now*\n\nbody", 80, &Theme::dark(), &options);
+        assert_eq!(drawn(&text, 80), ["C# now", "", "body"]);
     }
 
     #[test]
