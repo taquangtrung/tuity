@@ -37,7 +37,7 @@ use self::blocks::KnownBlocks;
 use self::drag::DragSelection;
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
-use self::search::{Query, SearchDirection};
+use self::search::{Misses, Query, SearchDirection};
 pub use self::selection::{Granularity, Selection, TextPosition};
 use self::source::Tail;
 pub use self::source::TranscriptSource;
@@ -85,6 +85,8 @@ pub struct Transcript {
     /// The app's keymap, or [`Transcript::default_keymap`], and the
     /// sequence begun on it.
     keys: Bindings<ScrollAction>,
+    /// The blocks known to have no match of the query.
+    misses: Misses,
     /// What is searched for.
     query: Option<Query>,
     /// The scroll position.
@@ -215,6 +217,7 @@ impl Transcript {
             found: None,
             id,
             keys: Bindings::new(),
+            misses: Misses::default(),
             query: None,
             scroll: ScrollState::new(),
             selection: DragSelection::default(),
@@ -304,7 +307,15 @@ impl Transcript {
         if self.query() == text {
             return false;
         }
-        self.query = Query::new(text);
+        let query = Query::new(text);
+        let narrows = query
+            .as_ref()
+            .zip(self.query.as_ref())
+            .is_some_and(|(new, old)| new.narrows(old));
+        if !narrows {
+            self.misses.clear();
+        }
+        self.query = query;
         self.found = None;
         true
     }
@@ -317,8 +328,9 @@ impl Transcript {
     /// Goes to the next match, from the match the search is at or else from
     /// the top of the view, starting over past the end. The next draw
     /// scrolls to it; ask for a frame. Reads blocks only as far as the
-    /// match, so it is slow only when none is near. `None` without a match,
-    /// without a query, and before the first draw.
+    /// match, so it is slow only when none is near, and passes over those it
+    /// found nothing in before, also once more is typed at the query's end.
+    /// `None` without a match, without a query, and before the first draw.
     pub fn find_next(&mut self, source: &impl TranscriptSource) -> Option<BlockHit> {
         self.find(&self.tail(source), SearchDirection::Forward)
     }
@@ -609,14 +621,31 @@ impl Transcript {
                 SearchDirection::Backward => (from.index + len - distance) % len,
                 SearchDirection::Forward => (from.index + distance) % len,
             };
+            let (id, version) = (source.id(index), source.version(index));
+            let width = self.blocks.width();
+            if self.misses.contains(id, version, width) {
+                return None;
+            }
             let text = self.blocks.current_text(source, index);
-            let mut starts = text.lines.iter().enumerate().flat_map(|(line, content)| {
-                let matches = query.matches_in(&content.plain());
-                matches.into_iter().map(move |range| LineOffset {
-                    line,
-                    offset: range.start,
+            let mut plain = String::new();
+            let mut starts = text
+                .lines
+                .iter()
+                .enumerate()
+                .flat_map(|(line, content)| {
+                    plain.clear();
+                    plain.extend(content.spans.iter().map(|span| span.content.as_ref()));
+                    let matches = query.matches_in(&plain);
+                    matches.into_iter().map(move |range| LineOffset {
+                        line,
+                        offset: range.start,
+                    })
                 })
-            });
+                .peekable();
+            if starts.peek().is_none() {
+                self.misses.insert(id, version, width);
+                return None;
+            }
             let offset = match direction {
                 SearchDirection::Backward => starts
                     .take_while(|start| distance > 0 || *start < from.offset)
@@ -1785,6 +1814,25 @@ mod tests {
             "the match the search is at"
         );
         assert_eq!(style(8, 5), Some(Style::new()), "the text before it");
+    }
+
+    #[test]
+    fn test_find_reads_a_block_again_once_it_or_the_query_changed() {
+        let mut source = Blocks::new(20);
+        source.items[3].2 = "no match in prose".into();
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        let mut find = |source: &Blocks, query: &str| {
+            harness.transcript.set_query(query);
+            harness.transcript.find_next(source).map(|hit| hit.index)
+        };
+        assert_eq!(find(&source, "prosecco"), None);
+        assert_eq!(find(&source, "prose"), Some(3), "a shorter query");
+        assert_eq!(find(&source, "prosecco"), None);
+        source.items[7].1 += 1;
+        source.items[7].2 = "a glass of prosecco".into();
+        assert_eq!(find(&source, "prosecco "), None);
+        assert_eq!(find(&source, "prosecco"), Some(7), "a new version");
     }
 
     #[test]

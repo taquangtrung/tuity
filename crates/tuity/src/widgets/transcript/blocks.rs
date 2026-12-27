@@ -1,6 +1,7 @@
 //! [`KnownBlocks`]: the blocks a transcript has seen, by index: their ids,
 //! their heights, estimated until built, and their wrapped text.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::mem;
 
@@ -132,11 +133,15 @@ impl KnownBlocks {
 
     /// Block `index`'s text as the source has it now, where the text last
     /// built may be an older version's.
-    pub(super) fn current_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
+    pub(super) fn current_text(
+        &self,
+        source: &impl TranscriptSource,
+        index: usize,
+    ) -> Cow<'_, Text> {
         let (id, version) = (source.id(index), source.version(index));
         match self.cache.get_current(id, version, self.width) {
-            Some(block) => block.text.clone(),
-            None => source.build(index, self.width, &self.theme),
+            Some(block) => Cow::Borrowed(&block.text),
+            None => Cow::Owned(source.build(index, self.width, &self.theme)),
         }
     }
 
