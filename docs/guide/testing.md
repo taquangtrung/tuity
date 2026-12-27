@@ -15,8 +15,8 @@ cargo add --dev tuity --features testing
 [`TestWindow`] runs an app on an in-memory screen, with a clock that moves only when the test says so. After each input it draws every frame the input asked for, so the screen is current when the test reads it.
 
 ```rust
-use tuity::backend::Input;
 use tuity::geometry::{Point, Size};
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode};
 use tuity::style::{Role, Theme};
 use tuity::testing::TestWindow;

@@ -11,7 +11,7 @@ use crate::text::Line;
 use super::actions::ActivateAction;
 use super::bindings::Bindings;
 use super::text_field::{left_press, saturate};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================

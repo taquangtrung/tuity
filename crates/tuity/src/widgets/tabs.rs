@@ -14,7 +14,7 @@ use crate::text::Line;
 
 use super::button::rest_of;
 use super::text_field::{left_press, saturate};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================
@@ -287,8 +287,8 @@ impl Response for TabsResponse {
 mod tests {
     use std::time::Instant;
 
-    use crate::backend::{ButtonInput, PointerButton};
     use crate::geometry::{Point, Size};
+    use crate::input::{ButtonInput, PointerButton};
 
     use super::*;
     use crate::testing::draw_widget;

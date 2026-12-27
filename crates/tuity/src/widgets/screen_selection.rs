@@ -9,7 +9,7 @@ use crate::style::{Role, Theme};
 use crate::text::is_word_char;
 
 use super::transcript::Granularity;
-use crate::backend::{Input, PointerButton};
+use crate::input::{Input, PointerButton};
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================
@@ -356,7 +356,7 @@ mod tests {
     use crate::style::Style;
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerMove, WheelInput};
+    use crate::input::{ButtonInput, PointerMove, WheelInput};
     use crate::testing::TestWindow;
     use crate::ui::Application;
 

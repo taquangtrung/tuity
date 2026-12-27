@@ -18,7 +18,7 @@ The tree routes input by these rules:
 The app offers an input along the route with [`EventCx::dispatch`], answering for each widget id whether that widget used it:
 
 ```rust
-use tuity::backend::Input;
+use tuity::input::Input;
 use tuity::ui::{EventCx, Response, Widget, WidgetId};
 use tuity::widgets::TextField;
 

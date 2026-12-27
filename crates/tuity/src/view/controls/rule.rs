@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use crate::text::Line;
 
 use super::forward_to_widget;
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Widget, WidgetId};
 use crate::view::{Calls, Control, Element};
 use crate::widgets::Rule;

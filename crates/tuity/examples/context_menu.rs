@@ -1,7 +1,8 @@
 //! A [`ContextMenu`] popover opened where the mouse clicks: a click or Enter picks, a click
 //! elsewhere moves it, Escape closes it, `q` or `C-c` quits. `cargo run --example context_menu`.
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};

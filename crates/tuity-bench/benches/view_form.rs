@@ -7,8 +7,9 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use tuity::backend::{Input, Screen, Surface};
+use tuity::backend::{Screen, Surface};
 use tuity::geometry::Size;
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::style::{ColorDepth, Theme};
 use tuity::text::Line;

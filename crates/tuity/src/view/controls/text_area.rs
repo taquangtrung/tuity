@@ -8,7 +8,7 @@ use crate::key::{KeyCode, Keymap};
 use crate::style::Theme;
 
 use super::forward_to_widget;
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
 use crate::widgets::{EditAction, TextArea, TextResponse};

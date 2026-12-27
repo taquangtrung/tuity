@@ -13,7 +13,7 @@ mod surface;
 
 pub use error::TerminalError;
 pub use inline::InlineScreen;
-pub use input::{ButtonInput, Input, InputReader, PointerButton, PointerMove, WheelInput};
+pub use input::InputReader;
 #[cfg(feature = "event-stream")]
 pub use input::{InputStream, input_stream};
 pub use output::Screen;
@@ -21,3 +21,5 @@ pub use session::{
     InlineOptions, MouseMode, SessionOptions, TerminalSession, Viewport, color_depth_from_env,
 };
 pub use surface::Surface;
+
+pub use crate::input::{ButtonInput, Input, PointerButton, PointerMove, WheelInput};

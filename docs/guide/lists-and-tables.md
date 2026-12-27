@@ -48,7 +48,7 @@ assert_eq!(buffer.row_text(2).trim_end(), "Row 99999");
 Each input comes back as a [`ListResponse`]:
 
 ```rust
-use tuity::backend::Input;
+use tuity::input::Input;
 use tuity::ui::{EventCx, Widget};
 use tuity::widgets::{List, ListResponse, ListSource};
 

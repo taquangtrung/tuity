@@ -2,7 +2,8 @@
 //! with a count of its lines and characters below it: Enter starts a new
 //! line, Escape or `C-c` quits. Run with `cargo run --example text_area`.
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{KeyCode, Mods};
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};

@@ -2,7 +2,8 @@
 //! toggles wrapping, `q` or `C-c` quits.
 //! Run with `cargo run --example paragraph`.
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{KeyCode, Mods};
 use tuity::runtime::{RunOptions, run};
 use tuity::style::Theme;

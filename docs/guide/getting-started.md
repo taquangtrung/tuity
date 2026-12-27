@@ -28,7 +28,8 @@ The `testing` feature adds [`TestWindow`], a headless window for tests. The othe
 This counter shows a number, raises it on `+`, and quits on `q`.
 
 ```rust,no_run
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::KeyCode;
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};

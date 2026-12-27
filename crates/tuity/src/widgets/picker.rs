@@ -14,7 +14,7 @@ use crate::style::{Role, Theme};
 use super::actions::{EditAction, ListAction};
 use super::bindings::Bindings;
 use super::text_field::{TextField, TextResponse, left_press};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Lent, Response, Widget, WidgetId};
 
 // ========================================================================

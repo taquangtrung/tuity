@@ -6,7 +6,7 @@ use crate::geometry::Rect;
 use crate::style::{Role, Style, Theme};
 use crate::text::Line;
 
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 
 // ========================================================================

@@ -12,8 +12,9 @@
 //! An app that names its own type `App` shadows the view tier's [`App`]
 //! trait from the glob; implement it as `impl tuity::view::App for App`.
 
-pub use crate::backend::{Input, TerminalError};
+pub use crate::backend::TerminalError;
 pub use crate::geometry::{Point, Rect, Size};
+pub use crate::input::Input;
 pub use crate::key::{Key, KeyCode, Mods};
 pub use crate::runtime::{RunOptions, run};
 pub use crate::style::{Color, Role, Style, Theme};

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::geometry::Rect;
 use crate::style::{Role, Theme};
 
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 
 // ========================================================================

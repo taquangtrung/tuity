@@ -12,7 +12,7 @@ use crate::text::Line;
 use super::actions::ActivateAction;
 use super::bindings::Bindings;
 use super::button::{ButtonResponse, activate_bindings, activation, rest_of};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================

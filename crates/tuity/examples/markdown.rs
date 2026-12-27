@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::runtime::{RunOptions, Waker, run};
 use tuity::style::Theme;

@@ -18,7 +18,7 @@ use super::text_field::{
     TextResponse, drag_cell, edit_bindings, left_drag, left_press, replace_value, response_of,
     run_edit, saturate, scroll_to_caret, select_by_clicks, type_key, type_keys, with_typed,
 };
-use crate::backend::{ButtonInput, Input, PointerMove};
+use crate::input::{ButtonInput, Input, PointerMove};
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================
@@ -424,7 +424,7 @@ mod tests {
     use crate::key::{Key, Mods};
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerButton, PointerMove};
+    use crate::input::{ButtonInput, PointerButton, PointerMove};
     use crate::testing::draw_widget;
     use crate::ui::{EventState, FocusTree};
 

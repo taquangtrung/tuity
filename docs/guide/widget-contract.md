@@ -32,7 +32,7 @@ pub trait Widget {
 The app owns the values. A widget keeps only view state: the caret, the scroll position, the highlighted row. A text field reports that its text changed, and the app reads the value and decides what to do with it.
 
 ```rust
-use tuity::backend::Input;
+use tuity::input::Input;
 use tuity::ui::{EventCx, Widget, WidgetId};
 use tuity::widgets::{TextField, TextResponse};
 
@@ -63,8 +63,8 @@ assert!(form.submitted.is_none());
 A widget that shows the app's data, like a transcript of messages, does not copy it. The app lends the data for one call, and the loan is itself a widget:
 
 ```rust
-use tuity::backend::Input;
 use tuity::geometry::Rect;
+use tuity::input::Input;
 use tuity::style::Theme;
 use tuity::ui::{EventCx, Frame, Widget};
 use tuity::widgets::{Transcript, TranscriptResponse, TranscriptSource};
@@ -93,7 +93,7 @@ A handler never writes to the terminal. To copy to the clipboard, send a notific
 With the mouse reported, a terminal leaves plain drags to the app. [`ScreenSelection`] selects the cells a drag covers, for text whose widget has no selection of its own: a drag by cell, a double click by word, a triple click by row. Offer it the input nothing else used, except during its own drag, when it goes first. Draw it last:
 
 ```rust
-use tuity::backend::Input;
+use tuity::input::Input;
 use tuity::style::Theme;
 use tuity::ui::{Effect, EventCx, Frame, Widget};
 use tuity::widgets::{ScreenSelection, ScreenSelectionResponse};

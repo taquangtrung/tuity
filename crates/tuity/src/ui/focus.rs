@@ -25,7 +25,7 @@ use crate::geometry::{Point, Rect};
 use crate::key::{KeyCode, Mods};
 
 use super::widget::{Widget, WidgetId};
-use crate::backend::Input;
+use crate::input::Input;
 
 // ========================================================================
 // Data Structures
@@ -605,7 +605,7 @@ mod tests {
     use crate::key::Key;
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerButton, PointerMove, WheelInput};
+    use crate::input::{ButtonInput, PointerButton, PointerMove, WheelInput};
 
     fn id(name: &str) -> WidgetId {
         WidgetId::new(name)

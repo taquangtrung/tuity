@@ -8,7 +8,7 @@ use crate::key::Keymap;
 use crate::style::Theme;
 use crate::text::BlockId;
 
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{Effect, EventCx, Frame, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
 use crate::widgets::{BlockHit, ScrollAction, Transcript, TranscriptResponse, TranscriptSource};
@@ -171,7 +171,7 @@ mod tests {
     use crate::text::{BlockId, Line, Text, Version};
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerButton, PointerMove};
+    use crate::input::{ButtonInput, PointerButton, PointerMove};
     use crate::testing::TreeWindow;
     use crate::view::App;
 

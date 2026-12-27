@@ -20,7 +20,7 @@ use crate::text::Line;
 use super::actions::ListAction;
 use super::bindings::Bindings;
 use super::text_field::{DOUBLE_CLICK, left_press};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Lent, Response, Widget, WidgetId};
 
 // ========================================================================

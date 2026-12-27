@@ -403,7 +403,7 @@ mod tests {
     use crate::text::Line;
 
     use super::*;
-    use crate::backend::Input;
+    use crate::input::Input;
     use crate::ui::{EventCx, Frame};
     use crate::view::control::Calls;
 

@@ -17,7 +17,7 @@ use crate::style::Theme;
 
 use super::context::EventCx;
 use super::frame::Frame;
-use crate::backend::Input;
+use crate::input::Input;
 
 // ========================================================================
 // Constants

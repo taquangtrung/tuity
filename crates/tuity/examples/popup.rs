@@ -2,8 +2,9 @@
 //! it: `p` opens it, Escape closes it, `q` or `C-c` quits.
 //! Run with `cargo run --example popup`.
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
 use tuity::geometry::{Rect, Size};
+use tuity::input::Input;
 use tuity::key::{KeyCode, Mods};
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};

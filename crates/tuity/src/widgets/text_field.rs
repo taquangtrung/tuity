@@ -13,7 +13,7 @@ use crate::model::{Case, Edit, LineEdit};
 use crate::style::{Role, Theme};
 use crate::text::width::{clusters, width};
 
-use crate::backend::{ButtonInput, Input, PointerButton, PointerMove};
+use crate::input::{ButtonInput, Input, PointerButton, PointerMove};
 use crate::ui::{Effect, EventCx, Frame, Response, Widget, WidgetId};
 
 use super::actions::EditAction;
@@ -615,7 +615,7 @@ mod tests {
     use crate::key::{Key, Mods};
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerButton, PointerMove};
+    use crate::input::{ButtonInput, PointerButton, PointerMove};
     use crate::testing::draw_widget;
     use crate::ui::{EventState, FocusTree, Overlay};
 

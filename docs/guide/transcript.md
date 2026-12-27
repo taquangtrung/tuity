@@ -78,7 +78,7 @@ A source must follow three rules:
 Keep the transcript next to its source, and lend the source on each call, as `examples/chat.rs` does:
 
 ```rust
-use tuity::backend::Input;
+use tuity::input::Input;
 use tuity::style::Theme;
 use tuity::ui::{EventCx, Frame, Widget};
 use tuity::widgets::{Transcript, TranscriptResponse, TranscriptSource};

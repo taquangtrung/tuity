@@ -16,10 +16,8 @@ use crate::key::{Key, Mods, parse_sequence};
 use crate::style::{ColorDepth, Role, Theme};
 use crate::text::width;
 
-use crate::backend::{
-    ButtonInput, InlineOptions, InlineScreen, Input, PointerButton, PointerMove, Screen, Surface,
-    WheelInput,
-};
+use crate::backend::{InlineOptions, InlineScreen, Screen, Surface};
+use crate::input::{ButtonInput, Input, PointerButton, PointerMove, WheelInput};
 use crate::runtime::{Clock, Driver};
 use crate::ui::{Application, Effect, FocusTree, Frame, Overlay, Widget};
 

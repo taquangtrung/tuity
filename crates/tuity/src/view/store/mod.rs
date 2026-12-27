@@ -37,7 +37,7 @@ use self::scroll::Scroll;
 use self::sync::Shape;
 use super::control::{Calls, Node};
 use super::element::{Element, Kind, ROOT};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, WidgetId};
 
 // ========================================================================

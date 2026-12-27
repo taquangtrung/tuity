@@ -7,8 +7,8 @@
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 
-use tuity::backend::Input;
 use tuity::geometry::{Point, Rect, Size};
+use tuity::input::Input;
 use tuity::style::Theme;
 use tuity::testing::TestWindow;
 use tuity::text::Line;

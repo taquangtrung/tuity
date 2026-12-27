@@ -16,7 +16,8 @@ use crate::style::Theme;
 
 use super::element::Element;
 use super::store::Store;
-use crate::backend::{Input, TerminalError};
+use crate::backend::TerminalError;
+use crate::input::Input;
 use crate::runtime::{RunOptions, Waker, run};
 use crate::ui::{Application, Effect, EventCx, Frame, Response, Widget, WidgetId};
 use crate::widgets::{ScreenSelection, ScreenSelectionResponse, WordRule};

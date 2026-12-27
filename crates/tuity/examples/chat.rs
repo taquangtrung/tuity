@@ -6,7 +6,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{KeyCode, Mods};
 use tuity::runtime::{RunOptions, Waker, run};
 use tuity::style::{Role, Theme};

@@ -8,7 +8,7 @@ use crate::style::{Role, Theme};
 
 use super::draw::BORDER;
 use super::{Store, saturate};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::key::{Key, KeyCode, Mods};
 use crate::ui::{EventCx, Frame, WidgetId};
 use crate::view::element::{Element, Kind, Layer, ROOT, ScrollAxes, Scrolled};
@@ -538,8 +538,8 @@ fn draw_scrollbar(
 mod tests {
     use std::iter;
 
-    use crate::backend::{ButtonInput, Input, PointerButton, WheelInput};
     use crate::geometry::{Point, Size};
+    use crate::input::{ButtonInput, Input, PointerButton, WheelInput};
     use crate::key::{Key, KeyCode, Mods};
     use crate::style::Theme;
     use crate::testing::TreeWindow;

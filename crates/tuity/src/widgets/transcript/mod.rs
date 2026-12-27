@@ -42,7 +42,7 @@ use self::source::Tail;
 pub use self::source::TranscriptSource;
 use super::actions::ScrollAction;
 use super::bindings::Bindings;
-use crate::backend::{Input, PointerButton};
+use crate::input::{Input, PointerButton};
 use crate::ui::{Effect, EventCx, Frame, Lent, Response, Widget, WidgetId};
 
 // ========================================================================
@@ -1398,7 +1398,7 @@ mod tests {
     use crate::text::{Line, Prefix, Span, Version};
 
     use super::*;
-    use crate::backend::{ButtonInput, PointerMove, WheelInput};
+    use crate::input::{ButtonInput, PointerMove, WheelInput};
     use crate::ui::{EventState, FocusTree, Overlay};
 
     /// Blocks of text, counting the builds; the first `finals` are final,

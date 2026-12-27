@@ -5,8 +5,8 @@
 //! Tests inside a module may use anything.
 //!
 //! The layers, lowest first, are the base types (the modules of `BASE`) as
-//! one layer, then the top-level modules `model`, `backend`, `ui`,
-//! `widgets`, `runtime`, `view`, `prelude`, and `testing`.
+//! one layer, then the top-level modules `model`, `ui`, `widgets`,
+//! `backend`, `runtime`, `view`, `prelude`, and `testing`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 
 /// The layers of `src`, lowest first.
 const LAYERS: [&str; 9] = [
-    BASE_LAYER, "model", "backend", "ui", "widgets", "runtime", "view", "prelude", "testing",
+    BASE_LAYER, "model", "ui", "widgets", "backend", "runtime", "view", "prelude", "testing",
 ];
 
 /// The modules of the bottom layer: the types every other layer draws or
 /// builds on, free of any terminal crate.
-const BASE: [&str; 5] = ["cell", "geometry", "key", "style", "text"];
+const BASE: [&str; 6] = ["cell", "geometry", "input", "key", "style", "text"];
 
 /// The name the base modules go by as a layer.
 const BASE_LAYER: &str = "base";

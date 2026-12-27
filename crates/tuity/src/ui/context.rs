@@ -11,7 +11,7 @@ use crate::geometry::{Point, Size};
 
 use super::focus::FocusTree;
 use super::widget::WidgetId;
-use crate::backend::Input;
+use crate::input::Input;
 
 // ========================================================================
 // Constants

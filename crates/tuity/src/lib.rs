@@ -59,12 +59,12 @@
 //! The layers, lowest first, each importing only from those below it:
 //!
 //! - the base types: [`geometry`], [`style`] (with the theme), [`key`],
-//!   [`text`], and [`cell`], free of any terminal crate;
+//!   [`input`], [`text`], and [`cell`];
 //! - [`model`]: the state widgets are built on, a field's text, a list's
 //!   cursor, a view's scroll, fuzzy matching, eased values;
-//! - [`backend`]: the terminal, the only layer that names crossterm;
 //! - [`ui`]: the widget contract, frame, and focus;
 //! - [`widgets`]: the stock widgets;
+//! - [`backend`]: the terminal, the only layer that names a terminal crate;
 //! - [`runtime`]: the event loop;
 //! - [`view`]: the declarative view tier;
 //! - [`prelude`]: the types almost every app names, for one glob import;
@@ -75,6 +75,7 @@
 pub mod backend;
 pub mod cell;
 pub mod geometry;
+pub mod input;
 pub mod key;
 pub mod model;
 pub mod prelude;

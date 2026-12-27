@@ -6,7 +6,7 @@ use crate::geometry::Rect;
 use crate::key::Keymap;
 use crate::style::Theme;
 
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
 use crate::widgets::{List, ListAction, ListResponse, ListSource};

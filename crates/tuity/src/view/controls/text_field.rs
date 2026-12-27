@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::key::Keymap;
 
 use super::forward_to_widget;
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
 use crate::widgets::{EditAction, TextField, TextResponse};

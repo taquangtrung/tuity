@@ -25,7 +25,7 @@ use super::bindings::Bindings;
 use super::button::{ButtonResponse, activate_bindings, activation, rest_of};
 use super::popup::{Placement, Popup};
 use super::text_field::{left_press, saturate};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================

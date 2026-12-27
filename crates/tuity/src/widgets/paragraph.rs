@@ -6,7 +6,7 @@ use crate::geometry::Rect;
 use crate::style::Theme;
 use crate::text::{CachedBlock, Text, WrapMode, wrap};
 
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 
 // ========================================================================

@@ -19,7 +19,8 @@ Fullscreen is the default. `RunOptions::default()` enters the alternate screen a
 `RunOptions::inline(max_rows)` draws a live region of at most `max_rows` rows below the prompt. The region is as tall as the app's [`Application::measure`] says, so it grows and shrinks with its content:
 
 ```rust,no_run
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};
 use tuity::ui::{Application, EventCx, Frame};

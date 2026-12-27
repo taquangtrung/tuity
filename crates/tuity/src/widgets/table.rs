@@ -20,7 +20,7 @@ use crate::text::Line;
 
 use super::actions::ListAction;
 use super::list::{List, ListResponse};
-use crate::backend::Input;
+use crate::input::Input;
 use crate::ui::{EventCx, Frame, Lent, Widget, WidgetId};
 
 // ========================================================================

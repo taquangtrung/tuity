@@ -1,7 +1,8 @@
 //! A [`TextField`] for a name, which Enter greets; Escape or `C-c` quits.
 //! Run with `cargo run --example text_field`.
 
-use tuity::backend::{Input, TerminalError};
+use tuity::backend::TerminalError;
+use tuity::input::Input;
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};

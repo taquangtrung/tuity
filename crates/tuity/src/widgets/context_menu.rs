@@ -18,7 +18,7 @@ use super::actions::ListAction;
 use super::bindings::Bindings;
 use super::block::{Block, Borders};
 use super::popup::{Placement, Popup};
-use crate::backend::{ButtonInput, Input, PointerButton};
+use crate::input::{ButtonInput, Input, PointerButton};
 use crate::ui::{EventCx, Frame, Response, Widget, WidgetId};
 
 // ========================================================================

@@ -15,10 +15,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::backend::{
-    InlineOptions, InlineScreen, Input, InputReader, MouseMode, Screen, SessionOptions, Surface,
+    InlineOptions, InlineScreen, InputReader, MouseMode, Screen, SessionOptions, Surface,
     TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
 };
 use crate::cell::CellBuffer;
+use crate::input::Input;
 use crate::model::FRAME_INTERVAL;
 use crate::style::{Role, Theme};
 use crate::ui::{
