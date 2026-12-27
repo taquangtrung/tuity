@@ -202,6 +202,12 @@ impl<A: Application, S: Surface> Driver<A, S> {
         self.absorb(state);
     }
 
+    /// Queues `effect` from outside a handler, as an async app does between
+    /// turns. The next turn writes it, with or without a frame to draw.
+    pub fn push(&mut self, effect: Effect) {
+        self.queued.push(effect);
+    }
+
     /// Draws a frame if one was asked for (or the app's wake-up time came)
     /// and the frame interval has passed since the last, then writes the
     /// queued effects. Returns when to turn next: `None` to wait for input.
@@ -725,6 +731,19 @@ mod tests {
         assert!(driver.screen().writer().is_empty(), "queued, not written");
         driver.turn().unwrap();
         assert!(String::from_utf8_lossy(driver.screen().writer()).contains("\x1b]0;hi"));
+    }
+
+    #[test]
+    fn test_effect_pushed_between_turns_is_written_without_a_frame() {
+        let screen = Screen::new(Vec::new(), Size::new(4, 1), ColorDepth::TrueColor);
+        let clock = Clock::Manual(Instant::now());
+        let mut driver = Driver::new(Probe::default(), screen, clock, Duration::ZERO);
+        driver.turn().unwrap();
+        driver.screen_mut().writer_mut().clear();
+        driver.push(Effect::SetTitle("busy".into()));
+        driver.turn().unwrap();
+        assert_eq!(*driver.screen().writer(), osc::title_sequence("busy"));
+        assert_eq!(driver.frames_drawn(), 1);
     }
 
     #[test]

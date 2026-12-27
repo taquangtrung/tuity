@@ -4,6 +4,7 @@
 
 - Add `min` and `keep` to elements and `LayoutStyle`, to choose what gives way when room is short.
 - Add `List::row_at`, the row at a point of the screen.
+- Add `Driver::push`, to queue an effect from outside a handler.
 
 ## [0.0.1] - 2026-12-22
 

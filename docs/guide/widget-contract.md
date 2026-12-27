@@ -86,7 +86,7 @@ An app can route input by hand, as the counter in [getting started](getting-star
 
 ## Effects
 
-A handler never writes to the terminal. To copy to the clipboard, send a notification, set the title, or change the cursor shape, it queues an [`Effect`] with `cx.push(effect)`. The runtime writes it after the next frame.
+A handler never writes to the terminal. To copy to the clipboard, send a notification, set the title, or change the cursor shape, it queues an [`Effect`] with `cx.push(effect)`. The runtime writes it after the next frame. An async app that owns its [`Driver`] can also queue one between turns with `driver.push(effect)`.
 
 ## Keymaps
 
@@ -175,6 +175,7 @@ Handing a widget a keymap with the same bindings again keeps a waiting key, so a
 [`Block`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Block.html
 [`Lent`]: https://docs.rs/tuity/latest/tuity/ui/struct.Lent.html
 [`EventCx::dispatch`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.dispatch
+[`Driver`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Driver.html
 [`Effect`]: https://docs.rs/tuity/latest/tuity/ui/enum.Effect.html
 [`Keymap`]: https://docs.rs/tuity/latest/tuity/key/struct.Keymap.html
 [`Key`]: https://docs.rs/tuity/latest/tuity/key/struct.Key.html
