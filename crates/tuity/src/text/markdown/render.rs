@@ -39,6 +39,10 @@ const TASK_OPEN: &str = "[ ] ";
 const FRAME_TOP: char = '╭';
 const FRAME_BOTTOM: char = '╰';
 
+/// The same corners, square.
+const SQUARE_TOP: char = '┌';
+const SQUARE_BOTTOM: char = '└';
+
 /// The columns a frame's top rule needs besides its label: the corner, a
 /// piece of rule on each side, and a blank on each side.
 const FRAME_LABEL_MARGIN: usize = 5;
@@ -142,6 +146,8 @@ pub struct MarkdownOptions {
     /// Whether a link's address follows its text, for terminals that cannot
     /// open a linked span. A link whose text is its address shows it once.
     pub shows_link_targets: bool,
+    /// Whether the corners of code frames are square rather than round.
+    pub square_corners: bool,
 }
 
 /// The state of one render: the blocks open around the current event,
@@ -255,6 +261,13 @@ impl MarkdownOptions {
     #[must_use]
     pub fn with_line_breaks(mut self) -> Self {
         self.keeps_line_breaks = true;
+        self
+    }
+
+    /// These options with square corners on code frames.
+    #[must_use]
+    pub fn with_square_corners(mut self) -> Self {
+        self.square_corners = true;
         self
     }
 
@@ -548,7 +561,11 @@ impl<'t> Renderer<'t> {
         };
         let language = self.code_language.take();
         let label = language.as_deref().or(self.options.code_label.as_deref());
-        self.emit_frame_rule(FRAME_TOP, label);
+        let (top, bottom) = match self.options.square_corners {
+            true => (SQUARE_TOP, SQUARE_BOTTOM),
+            false => (FRAME_TOP, FRAME_BOTTOM),
+        };
+        self.emit_frame_rule(top, label);
         self.containers.push(Container::Frame);
         for line in lines {
             let under = band.patch(line.style);
@@ -567,7 +584,7 @@ impl<'t> Renderer<'t> {
             self.emit_line(framed.with_fill(band.patch(line.fill.unwrap_or_default())));
         }
         self.containers.pop();
-        self.emit_frame_rule(FRAME_BOTTOM, None);
+        self.emit_frame_rule(bottom, None);
         self.owe_gap();
     }
 
@@ -1323,6 +1340,15 @@ x = 1
         let text = render_markdown_with(source, 12, &Theme::dark(), &options);
         let rows = drawn(&text, 12);
         assert_eq!((&*rows[0], &*rows[4]), ("╭─ code ────", "╭─ sh ──────"));
+    }
+
+    #[test]
+    fn test_square_corners_replace_both_round_ones() {
+        let options = MarkdownOptions::default()
+            .with_framed_code()
+            .with_square_corners();
+        let text = render_markdown_with("```\na\n```", 5, &Theme::dark(), &options);
+        assert_eq!(drawn(&text, 5), ["┌────", "│ a", "└────"]);
     }
 
     #[test]

@@ -92,7 +92,7 @@ A single line break inside a paragraph is read as a space, as CommonMark asks. C
 
 ## Framing code
 
-`MarkdownOptions::default().with_framed_code()`, passed to `render_markdown_with`, sets code blocks apart: a rule above with the fence's language in it, a bar before each row, a rule below, and `Role::CodeBlock` behind the code to the right edge. `MarkdownLog::new().with_framed_code()` does it for every reply. A fence that names `diff` or `patch` renders as [a diff](#diffs). `with_code_label("code")` labels the frames whose fence names no language.
+`MarkdownOptions::default().with_framed_code()`, passed to `render_markdown_with`, sets code blocks apart: a rule above with the fence's language in it, a bar before each row, a rule below, and `Role::CodeBlock` behind the code to the right edge. `MarkdownLog::new().with_framed_code()` does it for every reply. A fence that names `diff` or `patch` renders as [a diff](#diffs). `with_code_label("code")` labels the frames whose fence names no language, and `with_square_corners()` draws `┌` and `└` in place of the round corners.
 
 Every wrapped row keeps its bar. A copied selection holds the code alone, its lines as they were written.
 
