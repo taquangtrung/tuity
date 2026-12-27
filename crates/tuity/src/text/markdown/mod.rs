@@ -3,14 +3,19 @@
 //! rebuilds only its last one.
 
 mod blocks;
+mod code;
+mod options;
+mod parts;
 mod render;
+mod table;
 
 use pulldown_cmark::Options;
 
 pub use self::blocks::MarkdownBlocks;
+pub use self::options::MarkdownOptions;
 #[cfg(feature = "syntax-core")]
 pub use self::render::render_markdown_highlighted;
-pub use self::render::{MarkdownOptions, render_markdown, render_markdown_with};
+pub use self::render::{render_markdown, render_markdown_with};
 
 // ========================================================================
 // Constants
