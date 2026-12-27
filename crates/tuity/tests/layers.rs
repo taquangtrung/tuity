@@ -72,15 +72,21 @@ impl Source {
             if is_inside_path(&self.code, start) {
                 continue;
             }
-            let path: Vec<&str> = self.code[start..]
-                .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
-                .next()
-                .unwrap_or_default()
+            let code = &self.code[start..];
+            let end = code.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'));
+            let (written, after) = code.split_at(end.unwrap_or(code.len()));
+            let path: Vec<&str> = written
                 .split("::")
                 .filter(|segment| !segment.is_empty())
                 .collect();
-            if let Some(top) = absolute_top(&self.module, &path) {
-                tops.push(top);
+            let grouped = match after.strip_prefix('{') {
+                Some(group) if written.ends_with("::") => group_heads(group),
+                Some(_) | None => vec![""],
+            };
+            for head in grouped {
+                let mut path = path.clone();
+                path.extend(Some(head).filter(|head| !head.is_empty()));
+                tops.extend(absolute_top(&self.module, &path));
             }
         }
         tops
@@ -108,6 +114,30 @@ fn layer_of(top: &str) -> Option<usize> {
         false => top,
     };
     LAYERS.iter().position(|candidate| *candidate == layer)
+}
+
+/// The first segment of each path in an import group, whose text follows its
+/// opening brace in `group`.
+fn group_heads(group: &str) -> Vec<&str> {
+    let mut heads = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (index, c) in group.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            ',' | '}' if depth == 0 => {
+                let path = group[start..index].trim();
+                heads.push(path.split([':', ' ']).next().unwrap_or_default());
+                start = index + 1;
+                if c == '}' {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    heads
 }
 
 /// Whether the match at `start` continues a longer identifier or path.
@@ -257,6 +287,12 @@ fn test_the_rules_catch_a_violation() {
         absolute_top(&module, &["super", "error"]),
         Some("backend".into())
     );
+    let source = Source {
+        code: "use crate::{\n    text::{Line, Span}, widgets::List,\n};".into(),
+        module: vec!["model".into()],
+        relative: "model/mod.rs".into(),
+    };
+    assert_eq!(source.imported_tops(), ["text", "widgets"]);
     let source = Source {
         code: "use crossterm::event;".into(),
         module: vec!["ui".into()],
