@@ -131,6 +131,23 @@ A search builds each block it passes that is not cached, so its cost follows the
 
 Press and drag to select text; double click selects a word and triple click a line. When the drag ends, the response is `TranscriptResponse::SelectionChanged`. `selected_text(&source)` then returns the selected text, with rows that were split only by wrapping joined back together. To copy it through OSC 52, queue `Effect::Copy` with it.
 
+A drag held past the top or bottom goes on scrolling. For that, the app returns the transcript's wake-up from its own `about_to_wait`; the view tier does it already:
+
+```rust
+use std::time::Instant;
+
+use tuity::ui::{EventCx, Widget};
+use tuity::widgets::{Transcript, TranscriptSource};
+
+fn about_to_wait(
+    transcript: &mut Transcript,
+    log: &impl TranscriptSource,
+    cx: &mut EventCx<'_>,
+) -> Option<Instant> {
+    transcript.lend(log).about_to_wait(cx)
+}
+```
+
 `hit_test(point)` maps a cell to the block and text offset drawn there in the last frame, for example to fold a tool call on click. A single click also returns `TranscriptResponse::Clicked` with the same hit.
 
 ## Hyperlinks

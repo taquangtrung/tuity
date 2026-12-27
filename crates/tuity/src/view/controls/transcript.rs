@@ -1,6 +1,7 @@
 //! [`transcript`]: a [`Transcript`] lent the app's blocks for each call.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::geometry::Rect;
 use crate::key::Keymap;
@@ -129,6 +130,10 @@ impl<A: 'static, S: TranscriptSource> Control<A> for TranscriptControl<'_, A, S>
     fn set_focused(&self, widget: &mut Transcript, focused: bool) {
         widget.lend(self.source).set_focused(focused);
     }
+
+    fn about_to_wait(&self, widget: &mut Transcript, cx: &mut EventCx<'_>) -> Option<Instant> {
+        widget.lend(self.source).about_to_wait(cx)
+    }
 }
 
 impl<'a, A: 'static, S: TranscriptSource> From<TranscriptControl<'a, A, S>> for Element<'a, A> {
@@ -159,10 +164,14 @@ pub fn transcript<A, S: TranscriptSource>(source: &S) -> TranscriptControl<'_, A
 
 #[cfg(all(test, feature = "testing"))]
 mod tests {
+    use std::time::Duration;
+
     use crate::geometry::{Point, Size};
+    use crate::key::Mods;
     use crate::text::{BlockId, Line, Text, Version};
 
     use super::*;
+    use crate::backend::{ButtonInput, PointerButton, PointerMove};
     use crate::testing::TreeWindow;
     use crate::view::App;
 
@@ -248,5 +257,29 @@ mod tests {
         let mut window = long_chat();
         window.deliver(|app| app.query = "needle");
         assert_eq!(window.rows()[2], "needle");
+    }
+
+    #[test]
+    fn test_drag_held_at_the_edge_goes_on_scrolling_as_time_passes() {
+        let mut window = long_chat();
+        let input = |x, y, moved: bool| match moved {
+            true => Input::PointerMoved(PointerMove {
+                button: Some(PointerButton::Left),
+                mods: Mods::NONE,
+                position: Point::new(x, y),
+            }),
+            false => Input::PointerButton(ButtonInput {
+                button: PointerButton::Left,
+                mods: Mods::NONE,
+                position: Point::new(x, y),
+                pressed: true,
+            }),
+        };
+        window.window().send_input(input(1, 3, false));
+        window.window().send_input(input(1, 0, true));
+        for _ in 0..40 {
+            window.window().advance(Duration::from_millis(50));
+        }
+        assert_eq!(window.rows()[2], "needle", "scrolled to the top");
     }
 }

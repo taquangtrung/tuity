@@ -117,6 +117,18 @@ impl Rect {
         point.x >= self.x && point.x < self.right() && point.y >= self.y && point.y < self.bottom()
     }
 
+    /// The cell inside nearest `point`; the first cell when there is none.
+    pub(crate) fn nearest(self, point: Point) -> Point {
+        let (right, bottom) = (
+            self.right().saturating_sub(1),
+            self.bottom().saturating_sub(1),
+        );
+        Point::new(
+            point.x.min(right).max(self.x),
+            point.y.min(bottom).max(self.y),
+        )
+    }
+
     /// The rect shrunk by `horizontal` columns on the left and right and
     /// `vertical` rows on the top and bottom; empty when the insets meet.
     #[must_use]

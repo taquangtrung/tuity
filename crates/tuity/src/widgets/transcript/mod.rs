@@ -24,6 +24,7 @@ mod source;
 use std::collections::HashMap;
 use std::mem;
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use crate::geometry::{Point, Rect, Size};
 use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
@@ -47,6 +48,9 @@ use crate::ui::{Effect, EventCx, Frame, Lent, Response, Widget, WidgetId};
 // ========================================================================
 // Constants
 // ========================================================================
+
+/// The time between two rows scrolled while a drag is held past an edge.
+const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(40);
 
 /// The rows a block never built is assumed to take before any block was.
 const FIRST_ESTIMATE: usize = 1;
@@ -75,6 +79,8 @@ static DEFAULT_KEYMAP: LazyLock<Keymap<ScrollAction>> = LazyLock::new(Transcript
 pub struct Transcript {
     /// Where it was last drawn.
     area: Rect,
+    /// The scrolling of a drag held past an edge, while one is.
+    autoscroll: Option<Autoscroll>,
     /// The wrapped blocks.
     cache: LayoutCache,
     /// The leading blocks committed to scrollback, no longer shown.
@@ -98,6 +104,8 @@ pub struct Transcript {
     measured_stats: (usize, usize),
     /// The ends of the press a selection started from.
     press: Option<(TextPosition, TextPosition)>,
+    /// The screen row of that press.
+    press_row: u16,
     /// What is searched for.
     query: Option<Query>,
     /// Each block's rows, gap included.
@@ -129,6 +137,15 @@ pub struct BlockHit {
     pub index: usize,
     /// The line and byte offset within the block.
     pub offset: LineOffset,
+}
+
+/// The scrolling of a drag held past an edge.
+#[derive(Clone, Copy, Debug)]
+struct Autoscroll {
+    /// When it next scrolls.
+    at: Instant,
+    /// Where the pointer is held.
+    point: Point,
 }
 
 /// What a draw scrolls to, once it knows the rows around it.
@@ -203,6 +220,13 @@ impl<S: TranscriptSource> Widget for Lent<'_, Transcript, &S> {
     fn is_focused(&self) -> bool {
         self.widget.focused
     }
+
+    /// Goes on scrolling while a drag is held past the top or bottom, so
+    /// an app that wants that forwards this call.
+    fn about_to_wait(&mut self, cx: &mut EventCx<'_>) -> Option<Instant> {
+        let tail = self.widget.tail(self.model);
+        self.widget.continue_autoscroll(&tail, cx)
+    }
 }
 
 // ========================================================================
@@ -218,6 +242,7 @@ impl Transcript {
     pub fn new(id: WidgetId) -> Self {
         Self {
             area: Rect::default(),
+            autoscroll: None,
             cache: LayoutCache::new(),
             committed: 0,
             focused: false,
@@ -229,6 +254,7 @@ impl Transcript {
             measured: Vec::new(),
             measured_stats: (0, 0),
             press: None,
+            press_row: 0,
             query: None,
             rows: RowIndex::default(),
             scroll: ScrollState::new(),
@@ -399,6 +425,7 @@ impl Transcript {
 
     /// Drops the selection.
     pub fn clear_selection(&mut self) {
+        self.autoscroll = None;
         self.selection = None;
         self.press = None;
         self.selecting = false;
@@ -984,6 +1011,7 @@ impl Transcript {
                     true => TranscriptResponse::Ignored,
                     false if self.selecting => {
                         self.selecting = false;
+                        self.autoscroll = None;
                         match self.selection().is_some() {
                             true => TranscriptResponse::SelectionChanged,
                             false => TranscriptResponse::Ignored,
@@ -995,7 +1023,7 @@ impl Transcript {
             Input::PointerMoved(moved)
                 if self.selecting && moved.button == Some(PointerButton::Left) =>
             {
-                self.drag_to(source, moved.position)
+                self.drag_to(source, moved.position, cx)
             }
             Input::FocusGained
             | Input::FocusLost
@@ -1073,7 +1101,9 @@ impl Transcript {
         };
         let granularity = Granularity::from_clicks(click_count);
         let press = self.expand(source, position, granularity);
+        self.autoscroll = None;
         self.press = Some(press);
+        self.press_row = point.y;
         self.selecting = true;
         self.selection = Some(Selection {
             anchor: press.0,
@@ -1089,26 +1119,82 @@ impl Transcript {
         )
     }
 
-    /// Moves the selection's head to `point`, scrolling when it is above
-    /// or below the transcript.
-    fn drag_to(&mut self, source: &impl TranscriptSource, point: Point) -> TranscriptResponse {
+    /// Moves the selection's head to `point`. Past the top or bottom it
+    /// scrolls a row too, and goes on scrolling while the drag is held.
+    fn drag_to(
+        &mut self,
+        source: &impl TranscriptSource,
+        point: Point,
+        cx: &EventCx<'_>,
+    ) -> TranscriptResponse {
+        let rows = self.rows_past_edge(point, cx.size());
+        self.autoscroll = match self.autoscroll {
+            _ if rows == 0 => None,
+            // The next row is on its way: moving must not hurry it.
+            Some(held) if held.at > cx.now() => Some(Autoscroll { point, ..held }),
+            Some(_) | None => {
+                self.scroll.scroll_by(rows);
+                Some(Autoscroll {
+                    at: cx.now() + AUTOSCROLL_INTERVAL,
+                    point,
+                })
+            }
+        };
+        self.extend_selection(source, point)
+    }
+
+    /// Scrolls a row further when a drag held past an edge is due one, and
+    /// says when the next is; `None` once there is nowhere left to scroll.
+    fn continue_autoscroll(
+        &mut self,
+        source: &impl TranscriptSource,
+        cx: &mut EventCx<'_>,
+    ) -> Option<Instant> {
+        let held = self.autoscroll?;
+        if held.at > cx.now() {
+            return Some(held.at);
+        }
+        let before = self.scroll.offset();
+        self.scroll
+            .scroll_by(self.rows_past_edge(held.point, cx.size()));
+        let extended = self.extend_selection(source, held.point);
+        cx.request_redraw();
+        let goes_on = !extended.is_ignored() && self.scroll.offset() != before;
+        self.autoscroll = goes_on.then(|| Autoscroll {
+            at: cx.now() + AUTOSCROLL_INTERVAL,
+            ..held
+        });
+        self.autoscroll.map(|held| held.at)
+    }
+
+    /// The rows a drag at `point` scrolls by: one up above the transcript,
+    /// one down below it. A pointer cannot leave a `screen` whose edge the
+    /// transcript touches, so there its first or last row counts as past it,
+    /// except for a drag along the row it was pressed on.
+    fn rows_past_edge(&self, point: Point, screen: Size) -> isize {
+        let last = self.area.bottom().saturating_sub(1);
+        let left_press_row = point.y != self.press_row;
+        let at_top = self.area.y == 0 && point.y == 0 && left_press_row;
+        let at_bottom = last + 1 >= screen.height && point.y == last && left_press_row;
+        if point.y < self.area.y || at_top {
+            -1
+        } else if point.y > last || at_bottom {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Moves the selection's head to the text drawn nearest `point`.
+    fn extend_selection(
+        &mut self,
+        source: &impl TranscriptSource,
+        point: Point,
+    ) -> TranscriptResponse {
         let (Some(press), Some(selection)) = (self.press, self.selection) else {
             return TranscriptResponse::Ignored;
         };
-        if point.y < self.area.y {
-            self.scroll.scroll_by(-1);
-        } else if point.y >= self.area.bottom() {
-            self.scroll.scroll_by(1);
-        }
-        let inside = Point::new(
-            point
-                .x
-                .clamp(self.area.x, self.area.right().saturating_sub(1)),
-            point
-                .y
-                .clamp(self.area.y, self.area.bottom().saturating_sub(1)),
-        );
-        let Some(position) = self.position_at(inside) else {
+        let Some(position) = self.position_at(self.area.nearest(point)) else {
             return TranscriptResponse::Ignored;
         };
         let (start, end) = self.expand(source, position, selection.granularity);
@@ -1897,5 +1983,60 @@ mod tests {
         harness.transcript.set_query("fresh");
         let hit = harness.transcript.find_next(&source);
         assert_eq!(hit.map(|hit| hit.index), Some(98));
+    }
+
+    /// Runs the transcript's wake-up `after` a time from `start`.
+    fn wake(
+        harness: &mut Harness,
+        source: &Blocks,
+        start: Instant,
+        after: Duration,
+    ) -> Option<Duration> {
+        let mut state = EventState::new(start + after, harness.buffer.size());
+        let mut cx = EventCx::new(&mut state, &mut harness.focus);
+        let next = harness.transcript.lend(source).about_to_wait(&mut cx);
+        next.map(|at| at - start)
+    }
+
+    #[test]
+    fn test_drag_held_at_the_screens_edge_scrolls_until_the_top_then_rests() {
+        let source = Blocks::new(20);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.input(&source, button(3, 5, true), 1);
+        harness.input(&source, drag(0, 0), 1);
+        let start = harness.transcript.autoscroll.expect("scrolling").at;
+        let mut now = Duration::ZERO;
+        let mut ticks = 0;
+        harness.draw(&source);
+        while let Some(next) = wake(&mut harness, &source, start, now) {
+            assert_eq!(next, now + AUTOSCROLL_INTERVAL);
+            harness.draw(&source);
+            now = next;
+            ticks += 1;
+            assert!(ticks < 20, "never rests");
+        }
+        assert_eq!(ticks, 13, "one row each, after the one the drag scrolled");
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert!(text.starts_with("block 0 says"), "{text:?}");
+        assert!(text.ends_with("\nblo"), "{text:?}");
+    }
+
+    #[test]
+    fn test_drag_back_inside_a_release_and_a_drag_along_the_edge_row_do_not_scroll() {
+        let source = Blocks::new(20);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.input(&source, button(3, 3, true), 1);
+        harness.input(&source, drag(0, 0), 1);
+        assert!(harness.transcript.autoscroll.is_some());
+        harness.input(&source, drag(0, 2), 1);
+        assert!(harness.transcript.autoscroll.is_none(), "back inside");
+        harness.input(&source, drag(0, 0), 1);
+        harness.input(&source, button(0, 0, false), 1);
+        assert!(harness.transcript.autoscroll.is_none(), "released");
+        harness.input(&source, button(3, 0, true), 1);
+        harness.input(&source, drag(9, 0), 1);
+        assert!(harness.transcript.autoscroll.is_none(), "along the row");
     }
 }

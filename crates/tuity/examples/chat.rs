@@ -4,7 +4,7 @@
 //! `cargo run --example chat --features markdown`.
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tuity::backend::{Input, TerminalError};
 use tuity::key::{KeyCode, Mods};
@@ -159,6 +159,11 @@ impl Application for Chat {
             ))
             .right(Segment::new(Line::raw(count), 1));
         line.draw(frame, status, theme);
+    }
+
+    /// Keeps a drag held past the edge scrolling.
+    fn about_to_wait(&mut self, cx: &mut EventCx<'_>) -> Option<Instant> {
+        self.transcript.lend(&self.log).about_to_wait(cx)
     }
 }
 

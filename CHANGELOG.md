@@ -6,6 +6,7 @@
 - Add `List::row_at`, the row at a point of the screen.
 - Add `Transcript::scroll_to_block`, and `scroll_to` on the view tier, to jump to any block.
 - Add search to `Transcript`: `set_query`, `find_next`, `find_previous`, and `search` on the view tier.
+- Keep a transcript scrolling while a drag is held past its edge.
 - Add `Driver::push`, to queue an effect from outside a handler.
 
 ## [0.0.1] - 2026-12-22

@@ -1,6 +1,8 @@
 //! A [`Transcript`] of 100 lines, only the visible ones built and drawn, and its [`ScrollState`]:
 //! wheel, arrows, Page keys, End scroll; `q` or `C-c` quits. `cargo run --example transcript`.
 
+use std::time::Instant;
+
 use tuity::backend::{Input, TerminalError};
 use tuity::key::{Key, KeyCode, Mods};
 use tuity::model::ScrollState;
@@ -61,6 +63,11 @@ impl Application for App {
         let scroll: &ScrollState = self.transcript.scroll();
         let text = format!("{} rows below", scroll.rows_below());
         frame.draw_str(status, &text, theme.style(Role::Dim));
+    }
+
+    /// Keeps a drag held past the edge scrolling.
+    fn about_to_wait(&mut self, cx: &mut EventCx<'_>) -> Option<Instant> {
+        self.transcript.lend(&Lines).about_to_wait(cx)
     }
 }
 
