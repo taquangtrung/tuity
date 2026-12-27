@@ -322,8 +322,9 @@ impl Transcript {
     }
 
     /// Brings block `id` into view, scrolling as little as that takes: not
-    /// at all when it shows whole, or when it fills the view. The next draw
-    /// does it, as for [`Transcript::scroll_to_block`].
+    /// at all when it shows whole. A block taller than the view shows from
+    /// its first row. The next draw does it, as for
+    /// [`Transcript::scroll_to_block`].
     pub fn reveal_block(&mut self, id: BlockId) {
         self.target = Some(Target::Reveal(id));
     }
@@ -745,8 +746,9 @@ impl Transcript {
                     .cache
                     .get(id)
                     .map_or(0, |block| block.layout.row_count());
-                let with_end = (row + rows).saturating_sub(height);
-                shown.clamp(row.min(with_end), row.max(with_end))
+                // The least that shows its end, but never past its start.
+                let with_end = (row + rows).saturating_sub(height).min(row);
+                shown.clamp(with_end, row)
             }
         };
         self.scroll.set_extent(self.rows.total(), viewport);
@@ -2069,7 +2071,7 @@ mod tests {
     }
 
     #[test]
-    fn test_reveal_shows_a_block_taller_than_the_view_from_its_start_and_then_rests() {
+    fn test_reveal_shows_a_block_taller_than_the_view_from_its_start_either_way() {
         let source = uneven(50);
         let mut harness = Harness::new(Size::new(20, 6));
         harness.draw(&source);
@@ -2078,10 +2080,10 @@ mod tests {
         harness.transcript.reveal_block(BlockId(20));
         let rows = harness.draw(&source);
         assert!(rows[0].starts_with("block 20 "), "{rows:?}");
-        harness.transcript.scroll().scroll_by(2);
-        let inside = harness.draw(&source);
+        harness.transcript.scroll_to_block(BlockId(40));
+        harness.draw(&source);
         harness.transcript.reveal_block(BlockId(20));
-        assert_eq!(harness.draw(&source), inside, "it fills the view");
+        assert_eq!(harness.draw(&source), rows, "from below too");
     }
 
     /// One block of code in a frame, and a link behind a bar.

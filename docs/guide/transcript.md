@@ -106,7 +106,7 @@ The transcript scrolls with the wheel, the arrow keys, Page Up and Page Down, Ho
 
 `scroll_to_block(id)` shows a block with its first row at the top of the view, or as near the top as the end of the list allows. The next draw does the scrolling, after building the blocks around the target, so it lands exactly even on a block that was never built. Ask for a frame after calling it.
 
-`reveal_block(id)` scrolls only as far as the block needs to show, and not at all when it already does, as for a cursor that moves from block to block.
+`reveal_block(id)` scrolls only as far as the block needs to show, and not at all when it already does, as for a cursor that moves from block to block. A block taller than the view shows from its first row.
 
 ## Search
 
