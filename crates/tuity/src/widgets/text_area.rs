@@ -2,15 +2,18 @@
 //! cell, growing to its most rows and then scrolling to keep the caret in
 //! sight.
 
+use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
 use crate::cell::{Cursor, CursorShape};
 use crate::geometry::{Point, Rect};
 use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
 use crate::model::LineEdit;
-use crate::style::{Role, Theme};
+use crate::style::{Role, Style, Theme};
+#[cfg(feature = "syntax-core")]
+use crate::text::SyntaxHighlighter;
 use crate::text::width::width;
-use crate::text::{RowCol, Text, TextLayout, WrapMode, wrap};
+use crate::text::{LayoutRow, RowCol, Text, TextLayout, WrapMode, wrap};
 
 use super::actions::EditAction;
 use super::bindings::Bindings;
@@ -64,6 +67,9 @@ pub struct TextArea {
     edit: LineEdit,
     /// Whether the area has the keyboard.
     focused: bool,
+    /// What highlights the value, and the language it is in, if set.
+    #[cfg(feature = "syntax-core")]
+    highlighting: Option<(Arc<SyntaxHighlighter>, String)>,
     /// The area's id.
     id: WidgetId,
     /// The app's keymap, or [`TextArea::default_keymap`], and the
@@ -89,6 +95,8 @@ impl TextArea {
             dragging: false,
             edit: LineEdit::multiline(""),
             focused: false,
+            #[cfg(feature = "syntax-core")]
+            highlighting: None,
             id,
             keys: Bindings::new(),
             max_rows: DEFAULT_MAX_ROWS,
@@ -155,6 +163,24 @@ impl TextArea {
     /// does.
     pub fn set_max_rows(&mut self, rows: u16) {
         self.max_rows = rows;
+    }
+
+    /// This area with its value highlighted as `language` (an id, alias, or
+    /// file extension) by `highlighter`: `markdown` in a chat box. A
+    /// language with no grammar draws plain.
+    #[cfg(feature = "syntax-core")]
+    #[must_use]
+    pub fn highlight(mut self, highlighter: Arc<SyntaxHighlighter>, language: &str) -> Self {
+        self.set_highlighting(Some((highlighter, language)));
+        self
+    }
+
+    /// Highlights the value from now on, as [`TextArea::highlight`] does, or
+    /// draws it plain when `None`.
+    #[cfg(feature = "syntax-core")]
+    pub fn set_highlighting(&mut self, highlighting: Option<(Arc<SyntaxHighlighter>, &str)>) {
+        self.highlighting =
+            highlighting.map(|(highlighter, language)| (highlighter, language.to_owned()));
     }
 
     /// Sets the value from the app, keeping the caret where it was when it
@@ -243,6 +269,41 @@ impl TextArea {
             .map_or(self.edit.text().len(), |found| {
                 line_start(self.edit.text(), found.line) + found.offset
             })
+    }
+
+    /// Lays the highlighting over the `rows` drawn from the top of `area`,
+    /// whose text is in `lines`, the value's.
+    #[cfg(feature = "syntax-core")]
+    fn draw_highlighting(
+        &self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        lines: &[&str],
+        rows: &[LayoutRow],
+        theme: &Theme,
+    ) {
+        let (Some((highlighter, language)), Some(first), Some(last)) =
+            (&self.highlighting, rows.first(), rows.last())
+        else {
+            return;
+        };
+        let wanted = first.line..last.line + 1;
+        let Some(styled) = highlighter.styled_ranges(language, lines, wanted, theme) else {
+            return;
+        };
+        for (y, row) in (area.y..).zip(rows) {
+            for (piece, style) in &styled[row.line - first.line] {
+                let bytes = piece.start.max(row.range.start)..piece.end.min(row.range.end);
+                patch_cells(
+                    frame,
+                    Point::new(area.x, y),
+                    lines[row.line],
+                    row,
+                    bytes,
+                    *style,
+                );
+            }
+        }
     }
 
     /// Moves the caret `delta` visual rows, extending the selection when
@@ -354,11 +415,15 @@ impl Widget for TextArea {
         self.scroll = scroll_to_caret(self.scroll, caret.row, last, height);
         let value = self.edit.text();
         let lines: Vec<&str> = value.split(LINE_FEED).collect();
-        let rows = layout.rows().iter().skip(self.scroll);
-        for (y, row) in (area.y..area.bottom()).zip(rows) {
+        let rows = &layout.rows()[self.scroll.min(layout.row_count())..];
+        let rows = &rows[..rows.len().min(height)];
+        for (y, row) in (area.y..).zip(rows) {
             let row_area = Rect::new(area.x, y, area.width, 1);
-            let source = lines[row.line];
-            frame.draw_str(row_area, &source[row.range.clone()], style);
+            frame.draw_str(row_area, &lines[row.line][row.range.clone()], style);
+        }
+        #[cfg(feature = "syntax-core")]
+        self.draw_highlighting(frame, area, &lines, rows, theme);
+        for (y, row) in (area.y..).zip(rows) {
             let Some(selection) = self.edit.selection() else {
                 continue;
             };
@@ -368,11 +433,9 @@ impl Widget for TextArea {
                 .end
                 .min(start + row.range.end)
                 .saturating_sub(start);
-            if from < to {
-                let x = area.x + saturate(width(&source[row.range.start..from]));
-                let cells = saturate(width(&source[from..to]));
-                frame.patch_style(Rect::new(x, y, cells, 1), theme.style(Role::Selection));
-            }
+            let selected = theme.style(Role::Selection);
+            let left = Point::new(area.x, y);
+            patch_cells(frame, left, lines[row.line], row, from..to, selected);
         }
         let visible = caret.row >= self.scroll && caret.row - self.scroll < height;
         if self.focused && visible {
@@ -402,6 +465,23 @@ impl Widget for TextArea {
 // ========================================================================
 // Functions
 // ========================================================================
+
+/// Lays `style` over the cells of the bytes `range` of `line`, drawn as `row`
+/// from the cell `left`; an empty range lays nothing.
+fn patch_cells(
+    frame: &mut Frame<'_>,
+    left: Point,
+    line: &str,
+    row: &LayoutRow,
+    range: Range<usize>,
+    style: Style,
+) {
+    if range.start < range.end {
+        let x = left.x + saturate(width(&line[row.range.start..range.start]));
+        let cells = saturate(width(&line[range]));
+        frame.patch_style(Rect::new(x, left.y, cells, 1), style);
+    }
+}
 
 /// The byte offset in `value` where its line `line` starts.
 fn line_start(value: &str, line: usize) -> usize {
@@ -491,6 +571,28 @@ mod tests {
         let rows: Vec<String> = (0..3).map(|y| buffer.row_text(y)).collect();
         assert_eq!(rows, ["3         ", "4         ", "5         "]);
         assert_eq!(buffer.cursor().map(|c| c.position), Some(Point::new(1, 2)));
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn test_highlighting_follows_wrapped_and_scrolled_rows_under_the_selection() {
+        let theme = Theme::default();
+        let mut area = TextArea::new(WidgetId::new("area"))
+            .highlight(Arc::new(SyntaxHighlighter::new()), "rust")
+            .max_rows(2);
+        // Ten columns wrap the second line inside its comment.
+        area.set_value("fn a() {}\nlet /* 漢 word */ b;");
+        let screen = draw_widget(&mut area, Size::new(11, 2), &theme);
+        let style = |x: u16, y: u16| screen.get(Point::new(x, y)).expect("a cell").style;
+        assert_eq!(style(0, 0), theme.style(Role::Accent));
+        assert_eq!(style(4, 0), theme.style(Role::Dim));
+        assert_eq!(style(1, 1), theme.style(Role::Dim), "the wrapped rest");
+        assert_eq!(style(8, 1), theme.style(Role::Text), "after the comment");
+        area.edit.select_all();
+        let screen = draw_widget(&mut area, Size::new(11, 2), &theme);
+        let selected = screen.get(Point::new(0, 0)).expect("a cell").style;
+        let keyword = theme.style(Role::Accent);
+        assert_eq!(selected, keyword.patch(theme.style(Role::Selection)));
     }
 
     #[test]

@@ -6,6 +6,8 @@ use std::time::Instant;
 use crate::geometry::Rect;
 use crate::key::{KeyCode, Keymap};
 use crate::style::Theme;
+#[cfg(feature = "syntax-core")]
+use crate::text::SyntaxHighlighter;
 
 use super::forward_to_widget;
 use crate::input::Input;
@@ -27,6 +29,9 @@ const DEFAULT_MAX_ROWS: u16 = 5;
 /// A multi-line text area element.
 #[derive(Debug)]
 pub struct TextAreaControl<'a, A> {
+    /// What highlights the text, and the language it is in, if set.
+    #[cfg(feature = "syntax-core")]
+    highlighting: Option<(Arc<SyntaxHighlighter>, &'a str)>,
     /// The app's keymap, or `None` for the text area's own.
     keymap: Option<Arc<Keymap<EditAction>>>,
     /// The rows it grows to before it scrolls.
@@ -73,6 +78,15 @@ impl<'a, A> TextAreaControl<'a, A> {
         self
     }
 
+    /// Highlights the text as `language` with `highlighter`, as
+    /// [`TextArea::highlight`] does.
+    #[cfg(feature = "syntax-core")]
+    #[must_use]
+    pub fn highlight(mut self, highlighter: Arc<SyntaxHighlighter>, language: &'a str) -> Self {
+        self.highlighting = Some((highlighter, language));
+        self
+    }
+
     /// Runs the actions `keymap` binds in place of
     /// [`TextArea::default_keymap`]; a key bound to
     /// [`EditAction::Submit`] runs [`on_submit`](Self::on_submit).
@@ -110,12 +124,14 @@ impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
         }
     }
 
-    /// Takes the rows it grows to, the placeholder, and the keymap, and
-    /// compares the text only when the app's version moved.
+    /// Takes the rows it grows to, the placeholder, the keymap, and the
+    /// highlighting, and compares the text only when the app's version moved.
     fn sync(&self, widget: &mut TextAreaState) {
         widget.area.set_max_rows(self.max_rows);
         widget.area.set_placeholder(self.placeholder);
         widget.area.set_keymap(self.keymap.clone());
+        #[cfg(feature = "syntax-core")]
+        widget.area.set_highlighting(self.highlighting.clone());
         if widget.version != Some(self.version) {
             widget.version = Some(self.version);
             if widget.area.value() != self.value {
@@ -208,6 +224,8 @@ impl Widget for TextAreaState {
 /// it changes the text, so a rebuild compares a number, not the text.
 pub fn text_area<A>(value: &str, version: u64) -> TextAreaControl<'_, A> {
     TextAreaControl {
+        #[cfg(feature = "syntax-core")]
+        highlighting: None,
         keymap: None,
         max_rows: DEFAULT_MAX_ROWS,
         on_change: None,
