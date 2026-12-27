@@ -15,6 +15,7 @@
 //! [`Transcript::link_at`] for its URL and opens it if it wants to.
 
 mod blocks;
+mod drag;
 #[cfg(feature = "markdown")]
 mod markdown_log;
 mod rows;
@@ -23,7 +24,7 @@ mod selection;
 mod source;
 
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
@@ -33,6 +34,7 @@ use crate::text::width::width;
 use crate::text::{BlockId, LineOffset, RowCol, is_word_char};
 
 use self::blocks::KnownBlocks;
+use self::drag::DragSelection;
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
 use self::search::{Query, SearchDirection};
@@ -47,9 +49,6 @@ use crate::ui::{Effect, EventCx, Frame, Lent, Response, Widget, WidgetId};
 // ========================================================================
 // Constants
 // ========================================================================
-
-/// The time between two rows scrolled while a drag is held past an edge.
-const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(40);
 
 /// The rows one wheel notch scrolls.
 const WHEEL_ROWS: isize = 3;
@@ -69,8 +68,6 @@ static DEFAULT_KEYMAP: LazyLock<Keymap<ScrollAction>> = LazyLock::new(Transcript
 pub struct Transcript {
     /// Where it was last drawn.
     area: Rect,
-    /// The scrolling of a drag held past an edge, while one is.
-    autoscroll: Option<Autoscroll>,
     /// The blocks as last seen, built, and measured.
     blocks: KnownBlocks,
     /// The leading blocks committed to scrollback, no longer shown.
@@ -88,18 +85,12 @@ pub struct Transcript {
     /// The app's keymap, or [`Transcript::default_keymap`], and the
     /// sequence begun on it.
     keys: Bindings<ScrollAction>,
-    /// The ends of the press a selection started from.
-    press: Option<(TextPosition, TextPosition)>,
-    /// The screen row of that press.
-    press_row: u16,
     /// What is searched for.
     query: Option<Query>,
     /// The scroll position.
     scroll: ScrollState,
-    /// Whether the left button is held after a press inside it.
-    selecting: bool,
-    /// The selection.
-    selection: Option<Selection>,
+    /// The selection and the drag making it.
+    selection: DragSelection,
     /// What the next draw scrolls to.
     target: Option<Target>,
     /// The rows drawn last frame, top first.
@@ -118,15 +109,6 @@ pub struct BlockHit {
     /// Whether the point is on that text, not on a prefix, a gap, or past
     /// the text's end.
     pub on_text: bool,
-}
-
-/// The scrolling of a drag held past an edge.
-#[derive(Clone, Copy, Debug)]
-struct Autoscroll {
-    /// When it next scrolls.
-    at: Instant,
-    /// Where the pointer is held.
-    point: Point,
 }
 
 /// What a draw scrolls to, once it knows the rows around it.
@@ -225,7 +207,6 @@ impl Transcript {
     pub fn new(id: WidgetId) -> Self {
         Self {
             area: Rect::default(),
-            autoscroll: None,
             blocks: KnownBlocks::new(),
             committed: 0,
             covered: 0,
@@ -234,12 +215,9 @@ impl Transcript {
             found: None,
             id,
             keys: Bindings::new(),
-            press: None,
-            press_row: 0,
             query: None,
             scroll: ScrollState::new(),
-            selecting: false,
-            selection: None,
+            selection: DragSelection::default(),
             target: None,
             visible: Vec::new(),
         }
@@ -404,9 +382,7 @@ impl Transcript {
 
     /// The selection.
     pub fn selection(&self) -> Option<&Selection> {
-        self.selection
-            .as_ref()
-            .filter(|selection| !selection.is_empty())
+        self.selection.selection()
     }
 
     /// The selected text, with rows that only wrapping split joined back
@@ -438,10 +414,7 @@ impl Transcript {
 
     /// Drops the selection.
     pub fn clear_selection(&mut self) {
-        self.autoscroll = None;
-        self.selection = None;
-        self.press = None;
-        self.selecting = false;
+        self.selection.clear();
     }
 
     /// Scrolls to exactly `rows` rows above the bottom of a `viewport`,
@@ -478,13 +451,7 @@ impl Transcript {
     /// Brings the known blocks in line with `source`, checking those the
     /// selection and a press in progress hold.
     fn sync(&mut self, source: &impl TranscriptSource) {
-        let selected = self
-            .selection
-            .iter()
-            .flat_map(|selection| [selection.anchor, selection.head]);
-        let pressed = self.press.iter().flat_map(|(start, end)| [*start, *end]);
-        let held = selected.chain(pressed).map(|position| position.index);
-        if !self.blocks.extend(source, held) {
+        if !self.blocks.extend(source, self.selection.held_blocks()) {
             self.resync(source);
         }
     }
@@ -495,16 +462,7 @@ impl Transcript {
     fn resync(&mut self, source: &impl TranscriptSource) {
         let moved = self.blocks.resync(source);
         self.found = self.found.and_then(|found| moved.follow(found));
-        self.selection = self.selection.and_then(|selection| {
-            Some(Selection {
-                anchor: moved.follow(selection.anchor)?,
-                head: moved.follow(selection.head)?,
-                ..selection
-            })
-        });
-        self.press = self
-            .press
-            .and_then(|(start, end)| Some((moved.follow(start)?, moved.follow(end)?)));
+        self.selection.follow(&moved);
     }
 
     /// Builds and measures block `index`, and returns its rows. A block
@@ -827,7 +785,7 @@ impl Transcript {
             return;
         };
         frame.draw_layout_row(area, block, row);
-        let selection = self.selection.filter(|selection| !selection.is_empty());
+        let selection = self.selection().copied();
         if selection.is_none() && self.query.is_none() {
             return;
         }
@@ -893,9 +851,8 @@ impl Transcript {
                         self.press_at(source, button.position, cx.click_count())
                     }
                     true => TranscriptResponse::Ignored,
-                    false if self.selecting => {
-                        self.selecting = false;
-                        self.autoscroll = None;
+                    false if self.selection.is_held() => {
+                        self.selection.release();
                         match self.selection().is_some() {
                             true => TranscriptResponse::SelectionChanged,
                             false => TranscriptResponse::Ignored,
@@ -905,7 +862,7 @@ impl Transcript {
                 }
             }
             Input::PointerMoved(moved)
-                if self.selecting && moved.button == Some(PointerButton::Left) =>
+                if self.selection.is_held() && moved.button == Some(PointerButton::Left) =>
             {
                 self.drag_to(source, moved.position, cx)
             }
@@ -984,16 +941,8 @@ impl Transcript {
             return TranscriptResponse::Ignored;
         };
         let granularity = Granularity::from_clicks(click_count);
-        let press = self.expand(source, position, granularity);
-        self.autoscroll = None;
-        self.press = Some(press);
-        self.press_row = point.y;
-        self.selecting = true;
-        self.selection = Some(Selection {
-            anchor: press.0,
-            granularity,
-            head: press.1,
-        });
+        let ends = self.expand(source, position, granularity);
+        self.selection.press(ends, granularity, point.y);
         let hit = self
             .hit_test(point)
             .filter(|_| granularity == Granularity::Cell);
@@ -1011,19 +960,10 @@ impl Transcript {
         point: Point,
         cx: &EventCx<'_>,
     ) -> TranscriptResponse {
-        let rows = self.rows_past_edge(point, cx.size());
-        self.autoscroll = match self.autoscroll {
-            _ if rows == 0 => None,
-            // The next row is on its way: moving must not hurry it.
-            Some(held) if held.at > cx.now() => Some(Autoscroll { point, ..held }),
-            Some(_) | None => {
-                self.scroll.scroll_by(rows);
-                Some(Autoscroll {
-                    at: cx.now() + AUTOSCROLL_INTERVAL,
-                    point,
-                })
-            }
-        };
+        let rows = self.selection.rows_past_edge(self.area, point, cx.size());
+        if self.selection.hold_at(point, rows, cx.now()) {
+            self.scroll.scroll_by(rows);
+        }
         self.extend_selection(source, point)
     }
 
@@ -1034,39 +974,20 @@ impl Transcript {
         source: &impl TranscriptSource,
         cx: &mut EventCx<'_>,
     ) -> Option<Instant> {
-        let held = self.autoscroll?;
+        let held = self.selection.autoscroll()?;
         if held.at > cx.now() {
             return Some(held.at);
         }
         let before = self.scroll.offset();
-        self.scroll
-            .scroll_by(self.rows_past_edge(held.point, cx.size()));
+        let rows = self
+            .selection
+            .rows_past_edge(self.area, held.point, cx.size());
+        self.scroll.scroll_by(rows);
         let extended = self.extend_selection(source, held.point);
         cx.request_redraw();
         let goes_on = !extended.is_ignored() && self.scroll.offset() != before;
-        self.autoscroll = goes_on.then(|| Autoscroll {
-            at: cx.now() + AUTOSCROLL_INTERVAL,
-            ..held
-        });
-        self.autoscroll.map(|held| held.at)
-    }
-
-    /// The rows a drag at `point` scrolls by: one up above the transcript,
-    /// one down below it. A pointer cannot leave a `screen` whose edge the
-    /// transcript touches, so there its first or last row counts as past it,
-    /// except for a drag along the row it was pressed on.
-    fn rows_past_edge(&self, point: Point, screen: Size) -> isize {
-        let last = self.area.bottom().saturating_sub(1);
-        let left_press_row = point.y != self.press_row;
-        let at_top = self.area.y == 0 && point.y == 0 && left_press_row;
-        let at_bottom = last + 1 >= screen.height && point.y == last && left_press_row;
-        if point.y < self.area.y || at_top {
-            -1
-        } else if point.y > last || at_bottom {
-            1
-        } else {
-            0
-        }
+        self.selection.continue_scrolling(goes_on, cx.now());
+        self.selection.autoscroll().map(|held| held.at)
     }
 
     /// Moves the selection's head to the text drawn nearest `point`.
@@ -1075,22 +996,14 @@ impl Transcript {
         source: &impl TranscriptSource,
         point: Point,
     ) -> TranscriptResponse {
-        let (Some(press), Some(selection)) = (self.press, self.selection) else {
+        let Some(granularity) = self.selection.granularity() else {
             return TranscriptResponse::Ignored;
         };
         let Some(position) = self.position_at(self.area.nearest(point)) else {
             return TranscriptResponse::Ignored;
         };
-        let (start, end) = self.expand(source, position, selection.granularity);
-        let (anchor, head) = match position < press.0 {
-            true => (press.1, start),
-            false => (press.0, end),
-        };
-        self.selection = Some(Selection {
-            anchor,
-            granularity: selection.granularity,
-            head,
-        });
+        let ends = self.expand(source, position, granularity);
+        self.selection.extend(position, ends);
         TranscriptResponse::SelectionChanged
     }
 
@@ -1202,13 +1115,14 @@ fn is_between(start: TextPosition, end: TextPosition, index: usize, line: usize)
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use crate::cell::CellBuffer;
     use crate::style::{Color, Style};
     use crate::text::{Line, Prefix, Span, Text, Version};
 
     use super::blocks::SWEEP_BLOCKS;
+    use super::drag::AUTOSCROLL_INTERVAL;
     use super::*;
     use crate::input::{ButtonInput, PointerMove, WheelInput};
     use crate::ui::{EventState, FocusTree, Overlay};
@@ -2053,7 +1967,12 @@ mod tests {
         harness.draw(&source);
         harness.input(&source, button(3, 5, true), 1);
         harness.input(&source, drag(0, 0), 1);
-        let start = harness.transcript.autoscroll.expect("scrolling").at;
+        let start = harness
+            .transcript
+            .selection
+            .autoscroll()
+            .expect("scrolling")
+            .at;
         let mut now = Duration::ZERO;
         let mut ticks = 0;
         harness.draw(&source);
@@ -2077,14 +1996,23 @@ mod tests {
         harness.draw(&source);
         harness.input(&source, button(3, 3, true), 1);
         harness.input(&source, drag(0, 0), 1);
-        assert!(harness.transcript.autoscroll.is_some());
+        assert!(harness.transcript.selection.autoscroll().is_some());
         harness.input(&source, drag(0, 2), 1);
-        assert!(harness.transcript.autoscroll.is_none(), "back inside");
+        assert!(
+            harness.transcript.selection.autoscroll().is_none(),
+            "back inside"
+        );
         harness.input(&source, drag(0, 0), 1);
         harness.input(&source, button(0, 0, false), 1);
-        assert!(harness.transcript.autoscroll.is_none(), "released");
+        assert!(
+            harness.transcript.selection.autoscroll().is_none(),
+            "released"
+        );
         harness.input(&source, button(3, 0, true), 1);
         harness.input(&source, drag(9, 0), 1);
-        assert!(harness.transcript.autoscroll.is_none(), "along the row");
+        assert!(
+            harness.transcript.selection.autoscroll().is_none(),
+            "along the row"
+        );
     }
 }
