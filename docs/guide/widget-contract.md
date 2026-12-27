@@ -88,6 +88,35 @@ An app can route input by hand, as the counter in [getting started](getting-star
 
 A handler never writes to the terminal. To copy to the clipboard, send a notification, set the title, or change the cursor shape, it queues an [`Effect`] with `cx.push(effect)`. The runtime writes it after the next frame. An async app that owns its [`Driver`] can also queue one between turns with `driver.push(effect)`.
 
+## Selecting text off the screen
+
+With the mouse reported, a terminal leaves plain drags to the app. [`ScreenSelection`] selects the cells a drag covers, for text whose widget has no selection of its own: a drag by cell, a double click by word, a triple click by row. Offer it the input nothing else used, except during its own drag, when it goes first. Draw it last:
+
+```rust
+use tuity::backend::Input;
+use tuity::style::Theme;
+use tuity::ui::{Effect, EventCx, Frame, Widget};
+use tuity::widgets::{ScreenSelection, ScreenSelectionResponse};
+
+fn handle(selection: &mut ScreenSelection, input: &Input, cx: &mut EventCx<'_>) {
+    if !selection.is_selecting() {
+        // Offer the input to the other widgets here, and return if one used it.
+    }
+    if let ScreenSelectionResponse::Selected(text) = selection.handle(input, cx) {
+        cx.push(Effect::Copy(text));
+    }
+}
+
+fn draw(selection: &mut ScreenSelection, frame: &mut Frame<'_>, theme: &Theme) {
+    let area = frame.area();
+    selection.draw(frame, area, theme);
+}
+```
+
+A word is letters, digits, and underscores. For a double click to take a whole path or URL, make the selection with `.words(WordRule::NonBlank)`.
+
+It holds places on the screen, not text, so call `clear` when what is under it changes. The wheel and a resize clear it already.
+
 ## Keymaps
 
 A stock widget looks up each [`Key`] in a [`Keymap`], which binds it to an action. Each widget family has its own action type:
@@ -177,6 +206,7 @@ Handing a widget a keymap with the same bindings again keeps a waiting key, so a
 [`EventCx::dispatch`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.dispatch
 [`Driver`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Driver.html
 [`Effect`]: https://docs.rs/tuity/latest/tuity/ui/enum.Effect.html
+[`ScreenSelection`]: https://docs.rs/tuity/latest/tuity/widgets/struct.ScreenSelection.html
 [`Keymap`]: https://docs.rs/tuity/latest/tuity/key/struct.Keymap.html
 [`Key`]: https://docs.rs/tuity/latest/tuity/key/struct.Key.html
 [`EditAction`]: https://docs.rs/tuity/latest/tuity/widgets/enum.EditAction.html

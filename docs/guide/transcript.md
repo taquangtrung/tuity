@@ -148,6 +148,8 @@ fn about_to_wait(
 }
 ```
 
+To select text outside a transcript, see [selecting text off the screen](widget-contract.md#selecting-text-off-the-screen).
+
 `hit_test(point)` maps a cell to the block and text offset drawn there in the last frame, for example to fold a tool call on click. A single click also returns `TranscriptResponse::Clicked` with the same hit.
 
 ## Hyperlinks

@@ -18,7 +18,15 @@ use super::element::Element;
 use super::store::Store;
 use crate::backend::{Input, TerminalError};
 use crate::runtime::{RunOptions, Waker, run};
-use crate::ui::{Application, EventCx, Frame};
+use crate::ui::{Application, Effect, EventCx, Frame, Response, Widget, WidgetId};
+use crate::widgets::{ScreenSelection, ScreenSelectionResponse, WordRule};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// The id of a view app's selection of screen text.
+const SCREEN_SELECTION: WidgetId = WidgetId::new("tuity.screen-selection");
 
 // ========================================================================
 // Data Structures
@@ -29,10 +37,11 @@ use crate::ui::{Application, EventCx, Frame};
 pub type Update<A> = Box<dyn FnOnce(&mut A) + Send>;
 
 /// An [`App`] and the store of its widgets, as an [`Application`].
-#[derive(Default)]
 pub struct ViewApp<A> {
     /// The app.
     app: A,
+    /// The text selected off the screen, for an app that wants it.
+    selection: ScreenSelection,
     /// Its widgets, by id.
     store: Store,
 }
@@ -49,6 +58,13 @@ pub trait App: Sized + 'static {
     /// A key no element took: the app's keymap. Returns whether it used it.
     fn key(&mut self, _key: Key, _cx: &mut EventCx<'_>) -> bool {
         false
+    }
+
+    /// Whether a drag, a double click, or a triple click where no control
+    /// uses it selects text off the screen and copies it, and what a double
+    /// click takes for a word; `None` leaves such input alone.
+    fn screen_selection(&self) -> Option<WordRule> {
+        None
     }
 
     /// Whether the app is done; asked after every input and update, since
@@ -72,6 +88,7 @@ impl<A: App> ViewApp<A> {
     pub fn new(app: A) -> Self {
         Self {
             app,
+            selection: ScreenSelection::new(SCREEN_SELECTION),
             store: Store::new(),
         }
     }
@@ -95,6 +112,27 @@ impl<A: App> ViewApp<A> {
     pub fn store(&self) -> &Store {
         &self.store
     }
+
+    /// Offers `input` to the selection of screen text when the app wants
+    /// one, copying what a release selects. Returns whether it was used.
+    fn select(&mut self, input: &Input, cx: &mut EventCx<'_>) -> bool {
+        let Some(words) = self.app.screen_selection() else {
+            return false;
+        };
+        self.selection.set_words(words);
+        let response = self.selection.handle(input, cx);
+        let used = !response.is_ignored();
+        if let ScreenSelectionResponse::Selected(text) = response {
+            cx.push(Effect::Copy(text));
+        }
+        used
+    }
+}
+
+impl<A: App + Default> Default for ViewApp<A> {
+    fn default() -> Self {
+        Self::new(A::default())
+    }
 }
 
 impl<A> fmt::Debug for ViewApp<A> {
@@ -109,11 +147,20 @@ impl<A: App> Application for ViewApp<A> {
     type Message = Update<A>;
 
     fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) {
+        // A drag selecting text keeps the pointer until its release.
+        if self.selection.is_selecting() && self.select(input, cx) {
+            return;
+        }
         let handled = {
             let root = self.app.view();
             self.store.sync(&root);
             self.store.handle(&root, input, cx)
         };
+        if !handled.used {
+            self.select(input, cx);
+        } else if matches!(input, Input::PointerButton(_) | Input::Wheel(_)) {
+            self.selection.clear();
+        }
         let ran = !handled.calls.is_empty();
         handled.calls.run(&mut self.app);
         let key_used = match (handled.used, input) {
@@ -142,6 +189,9 @@ impl<A: App> Application for ViewApp<A> {
         self.store.sync(&root);
         let area = frame.area();
         self.store.draw(&root, frame, area, theme);
+        if self.app.screen_selection().is_some() {
+            self.selection.draw(frame, area, theme);
+        }
     }
 
     fn about_to_wait(&mut self, cx: &mut EventCx<'_>) -> Option<Instant> {
@@ -179,7 +229,7 @@ pub fn run_app<A: App>(
 
 #[cfg(all(test, feature = "testing"))]
 mod tests {
-    use crate::geometry::Size;
+    use crate::geometry::{Point, Size};
     use crate::key::KeyCode;
     use crate::text::Line;
 
@@ -288,15 +338,19 @@ mod tests {
         assert!(inside.contains("│[ Save ] [ Cancel ]"), "{inside:?}");
     }
 
-    /// A bordered button beside text in a row.
+    /// A bordered button beside text in a row, its text selectable.
     struct Toolbar;
 
     impl App for Toolbar {
         fn view(&self) -> Element<'_, Self> {
             row([
-                Element::from(button("Save")).bordered(""),
+                Element::from(button("Save").on_press(|_: &mut Self| {})).bordered(""),
                 text(Line::raw("rest")),
             ])
+        }
+
+        fn screen_selection(&self) -> Option<WordRule> {
+            Some(WordRule::Identifier)
         }
     }
 
@@ -308,5 +362,18 @@ mod tests {
             "{:?}",
             window.rows()
         );
+    }
+
+    #[test]
+    fn test_drag_over_plain_text_copies_it_and_one_from_a_button_does_not() {
+        let mut window = TreeWindow::new(Toolbar, Size::new(20, 3));
+        let text = window.locate("rest");
+        window.window().drag(text, Point::new(text.x + 3, text.y));
+        assert_eq!(window.effects(), [Effect::Copy("rest".into())]);
+        window.window().drag(text, Point::new(0, text.y));
+        assert_eq!(window.effects().len(), 1, "the button takes no part of it");
+        let save = window.locate("Save");
+        window.window().drag(save, text);
+        assert_eq!(window.effects(), []);
     }
 }

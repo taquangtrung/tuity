@@ -176,6 +176,7 @@ A few controls take care not to copy or compare more than needed:
 
 - A text field takes the app's value only when it differs from its own, so the caret stays put while the app follows the edits.
 - A text area compares a `version` that the app bumps whenever it changes the text itself, so a rebuild compares a number rather than the whole text.
+- To let users select and copy text no control handles, return a `WordRule` from `App::screen_selection`.
 - The picker, list, table, and transcript are lent the app's data on each call and never copy it. [Lists, tables, and tabs](lists-and-tables.md) covers lists and tables in depth.
 
 To write a control of your own, implement [`Control`]:

@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::cell::CursorShape;
+use crate::cell::{CellBuffer, CursorShape};
 use crate::geometry::{Point, Size};
 
 use super::focus::FocusTree;
@@ -32,6 +32,8 @@ const MAX_CLICKS: u8 = 3;
 pub struct EventCx<'a> {
     /// The focus tree routing input.
     focus: &'a mut FocusTree,
+    /// The last frame drawn, when there is a screen.
+    last_frame: Option<&'a CellBuffer>,
     /// The state the handler reads and changes.
     state: &'a mut EventState,
 }
@@ -128,7 +130,25 @@ impl<'a> EventCx<'a> {
     /// A context over `state` and `focus`.
     #[doc(hidden)]
     pub fn new(state: &'a mut EventState, focus: &'a mut FocusTree) -> Self {
-        Self { focus, state }
+        Self {
+            focus,
+            last_frame: None,
+            state,
+        }
+    }
+
+    /// This context with `frame` for the last frame drawn.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_last_frame(mut self, frame: &'a CellBuffer) -> Self {
+        self.last_frame = Some(frame);
+        self
+    }
+
+    /// The cells the screen shows now, as the last frame drew them, or
+    /// `None` when no screen is behind the context.
+    pub fn last_frame(&self) -> Option<&'a CellBuffer> {
+        self.last_frame
     }
 
     /// The time the input arrived.

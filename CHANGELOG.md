@@ -7,6 +7,8 @@
 - Add `Transcript::scroll_to_block`, and `scroll_to` on the view tier, to jump to any block.
 - Add search to `Transcript`: `set_query`, `find_next`, `find_previous`, and `search` on the view tier.
 - Keep a transcript scrolling while a drag is held past its edge.
+- Add `ScreenSelection`, and `App::screen_selection`, to select and copy text off the screen.
+- Add `EventCx::last_frame`, the cells on screen while an input is handled.
 - Add `Driver::push`, to queue an effect from outside a handler.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 

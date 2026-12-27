@@ -189,7 +189,8 @@ impl<A: Application, S: Surface> Driver<A, S> {
             }
             _ => {}
         }
-        let mut cx = EventCx::new(&mut state, &mut self.focus);
+        let mut cx =
+            EventCx::new(&mut state, &mut self.focus).with_last_frame(self.screen.last_frame());
         self.app.handle(&input, &mut cx);
         self.absorb(state);
     }
@@ -197,7 +198,8 @@ impl<A: Application, S: Surface> Driver<A, S> {
     /// Hands `message` to the app.
     pub fn message(&mut self, message: A::Message) {
         let mut state = EventState::new(self.clock.now(), self.screen.size());
-        let mut cx = EventCx::new(&mut state, &mut self.focus);
+        let mut cx =
+            EventCx::new(&mut state, &mut self.focus).with_last_frame(self.screen.last_frame());
         self.app.update(message, &mut cx);
         self.absorb(state);
     }
@@ -319,7 +321,8 @@ impl<A: Application, S: Surface> Driver<A, S> {
         self.last_frame = Some(now);
         self.dirty = false;
         let mut state = EventState::new(now, self.screen.size());
-        let mut cx = EventCx::new(&mut state, &mut self.focus);
+        let mut cx =
+            EventCx::new(&mut state, &mut self.focus).with_last_frame(self.screen.last_frame());
         let wake = self.app.about_to_wait(&mut cx);
         self.absorb(state);
         self.wake = wake;
