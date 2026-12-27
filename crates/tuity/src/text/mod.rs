@@ -12,6 +12,7 @@ mod styled;
 #[cfg(feature = "syntax-core")]
 mod syntax;
 pub mod width;
+mod word;
 mod wrap;
 
 pub use ansi::parse_ansi;
@@ -25,4 +26,5 @@ pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanit
 pub use styled::{Line, Prefix, Span, Text};
 #[cfg(feature = "syntax-core")]
 pub use syntax::{GrammarError, SyntaxHighlighter};
+pub(crate) use word::is_word_char;
 pub use wrap::{LayoutRow, LineOffset, RowCol, TextLayout, WrapMode, wrap};

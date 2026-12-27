@@ -31,7 +31,7 @@ use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
 use crate::model::ScrollState;
 use crate::style::{Role, Theme};
 use crate::text::width::width;
-use crate::text::{BlockId, LayoutCache, LineOffset, RowCol, Text};
+use crate::text::{BlockId, LayoutCache, LineOffset, RowCol, Text, is_word_char};
 
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
@@ -1364,17 +1364,16 @@ impl Response for TranscriptResponse {
 /// The bytes of the word around `offset` in `line`; empty at a non-word
 /// character.
 fn word_bounds(line: &str, offset: usize) -> (usize, usize) {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let offset = offset.min(line.len());
     let start = line[..offset]
         .char_indices()
         .rev()
-        .take_while(|(_, c)| is_word(*c))
+        .take_while(|(_, c)| is_word_char(*c))
         .last()
         .map_or(offset, |(index, _)| index);
     let end = line[offset..]
         .char_indices()
-        .find(|(_, c)| !is_word(*c))
+        .find(|(_, c)| !is_word_char(*c))
         .map_or(line.len(), |(index, _)| offset + index);
     (start, end)
 }

@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+use crate::text::is_word_char;
 use crate::text::width::{clusters, width};
 
 // ========================================================================
@@ -869,7 +870,7 @@ impl CharClass {
         };
         if c == '\n' {
             Self::Break
-        } else if c.is_alphanumeric() || c == '_' {
+        } else if is_word_char(c) {
             Self::Word
         } else if c.is_whitespace() {
             Self::Space

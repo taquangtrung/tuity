@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 use crate::cell::{CellBuffer, CellWidth};
 use crate::geometry::{Point, Rect};
 use crate::style::{Role, Theme};
+use crate::text::is_word_char;
 
 use super::transcript::Granularity;
 use crate::backend::{Input, PointerButton};
@@ -318,7 +319,7 @@ impl WordRule {
     /// Whether `c` is part of a word.
     fn is_part(self, c: char) -> bool {
         match self {
-            Self::Identifier => c.is_alphanumeric() || c == '_',
+            Self::Identifier => is_word_char(c),
             Self::NonBlank => !c.is_whitespace() && !BOX_DRAWING.contains(&c),
         }
     }

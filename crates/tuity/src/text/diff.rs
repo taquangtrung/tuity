@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::sanitize::{SanitizeOptions, sanitize_from};
 use super::styled::{Line, Prefix, Span, Text};
 use super::width::width;
+use super::word::is_word_char;
 use crate::style::{Role, Style, Theme};
 
 // ========================================================================
@@ -425,13 +426,13 @@ fn join_unkept(words: &[Range<usize>], kept: &[bool]) -> Vec<Range<usize>> {
 /// The bytes of each word of `text`, each run of blanks, and each other
 /// character, in order and covering it all.
 fn split_words(text: &str) -> Vec<Range<usize>> {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let mut words: Vec<Range<usize>> = Vec::new();
     let mut previous = None;
     for (start, c) in text.char_indices() {
         let end = start + c.len_utf8();
         let joins = previous.is_some_and(|previous: char| {
-            (is_word(previous) && is_word(c)) || (previous.is_whitespace() && c.is_whitespace())
+            (is_word_char(previous) && is_word_char(c))
+                || (previous.is_whitespace() && c.is_whitespace())
         });
         match words.last_mut() {
             Some(last) if joins => last.end = end,
