@@ -77,6 +77,10 @@ name = "list"
 test = true
 
 [[example]]
+name = "notices"
+test = true
+
+[[example]]
 name = "paragraph"
 test = true
 

@@ -12,6 +12,7 @@ mod list;
 mod paragraph;
 mod picker;
 mod popup;
+mod progress;
 mod rule;
 mod screen_selection;
 mod select;
@@ -21,6 +22,7 @@ mod table;
 mod tabs;
 mod text_area;
 mod text_field;
+mod toasts;
 mod transcript;
 
 pub use actions::{ActivateAction, EditAction, ListAction, ScrollAction};
@@ -32,6 +34,7 @@ pub use list::{List, ListResponse, ListSource};
 pub use paragraph::Paragraph;
 pub use picker::{Picker, PickerResponse, PickerSource};
 pub use popup::{Placement, Popup};
+pub use progress::Progress;
 pub use rule::{Fill, Rule};
 pub use screen_selection::{ScreenSelection, ScreenSelectionResponse, WordRule};
 pub use select::{Select, SelectResponse};
@@ -41,6 +44,7 @@ pub use table::{Align, Column, ColumnWidth, Table, TableSource};
 pub use tabs::{Tabs, TabsResponse};
 pub use text_area::TextArea;
 pub use text_field::{TextField, TextResponse};
+pub use toasts::{Toast, ToastStack, Toasts};
 #[cfg(feature = "markdown")]
 pub use transcript::MarkdownLog;
 pub use transcript::{

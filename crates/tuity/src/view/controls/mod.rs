@@ -14,6 +14,7 @@ mod button;
 mod checkbox;
 mod list;
 mod picker;
+mod progress;
 mod rule;
 mod select;
 mod status_line;
@@ -21,12 +22,14 @@ mod table;
 mod tabs;
 mod text_area;
 mod text_field;
+mod toasts;
 mod transcript;
 
 pub use button::{ButtonControl, button};
 pub use checkbox::{CheckboxControl, checkbox};
 pub use list::{ListControl, list};
 pub use picker::{PickerControl, picker};
+pub use progress::{ProgressControl, progress};
 pub use rule::{RuleControl, rule};
 pub use select::{SelectControl, select};
 pub use status_line::{StatusLineControl, status_line};
@@ -34,6 +37,7 @@ pub use table::{TableControl, table};
 pub use tabs::{TabsControl, tabs};
 pub use text_area::{TextAreaControl, TextAreaState, text_area};
 pub use text_field::{TextFieldControl, text_field};
+pub use toasts::{ToastsControl, toasts};
 pub use transcript::{TranscriptControl, transcript};
 
 /// Implements [`Control::draw`](super::Control::draw), `measure`,
