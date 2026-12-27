@@ -15,6 +15,7 @@
 - Add `Line::with_prefix` and `Line::decoration`, drawn on each wrapped row but never copied.
 - Add `render_diff`, a unified diff on bands with the changed words marked.
 - Add framed code blocks to Markdown: `MarkdownOptions`, `render_markdown_with`, and `MarkdownLog::with_framed_code`.
+- Add `with_line_breaks` to `MarkdownOptions` and `MarkdownLog`, to keep line breaks in paragraphs.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 - Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.

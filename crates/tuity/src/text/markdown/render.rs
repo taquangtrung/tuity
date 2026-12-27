@@ -98,6 +98,9 @@ pub struct MarkdownOptions {
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax")]
     pub highlighter: Option<Arc<SyntaxHighlighter>>,
+    /// Whether a line break in a paragraph is kept, as chat apps show it,
+    /// rather than read as a space, as CommonMark does.
+    pub keeps_line_breaks: bool,
 }
 
 /// The state of one render: the blocks open around the current event,
@@ -116,6 +119,8 @@ struct Renderer<'t> {
     /// Highlights code blocks whose fence names a language, if set.
     #[cfg(feature = "syntax")]
     highlighter: Option<&'t SyntaxHighlighter>,
+    /// Whether a line break in a paragraph is kept.
+    keeps_line_breaks: bool,
     /// The lines built so far.
     lines: Vec<Line>,
     /// The targets of the open links, innermost last.
@@ -181,6 +186,13 @@ impl MarkdownOptions {
         self.highlighter = Some(highlighter);
         self
     }
+
+    /// These options with the line breaks in paragraphs kept.
+    #[must_use]
+    pub fn with_line_breaks(mut self) -> Self {
+        self.keeps_line_breaks = true;
+        self
+    }
 }
 
 // ========================================================================
@@ -198,6 +210,7 @@ impl<'t> Renderer<'t> {
             inline: Vec::new(),
             #[cfg(feature = "syntax")]
             highlighter: None,
+            keeps_line_breaks: false,
             lines: Vec::new(),
             links: Vec::new(),
             lists: Vec::new(),
@@ -233,7 +246,11 @@ impl<'t> Renderer<'t> {
             }
             Event::SoftBreak => {
                 let style = self.style();
-                self.push_span(" ", style);
+                let shown = match self.keeps_line_breaks {
+                    true => "\n",
+                    false => " ",
+                };
+                self.push_span(shown, style);
             }
             Event::HardBreak => {
                 let style = self.style();
@@ -800,6 +817,7 @@ pub fn render_markdown_with(
 ) -> Text {
     let mut renderer = Renderer::new(width, theme);
     renderer.framed_code = options.framed_code;
+    renderer.keeps_line_breaks = options.keeps_line_breaks;
     #[cfg(feature = "syntax")]
     {
         renderer.highlighter = options.highlighter.as_deref();
@@ -918,6 +936,17 @@ mod tests {
         );
         let title = Theme::dark().style(HEADING_ROLE);
         assert_eq!(span_of("# Title", "Title").style, title);
+    }
+
+    #[test]
+    fn test_kept_line_breaks_start_new_lines_under_the_same_indent() {
+        let options = MarkdownOptions::default().with_line_breaks();
+        let source = "one\ntwo\n\n- a\n  b\n\n> c\n> d";
+        let text = render_markdown_with(source, 80, &Theme::dark(), &options);
+        assert_eq!(
+            drawn(&text, 80),
+            ["one", "two", "", "• a", "  b", "", "│ c", "│ d"]
+        );
     }
 
     #[test]

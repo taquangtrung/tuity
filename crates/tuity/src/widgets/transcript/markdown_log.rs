@@ -78,6 +78,14 @@ impl MarkdownLog {
         self
     }
 
+    /// This log with the line breaks in paragraphs kept, as
+    /// [`MarkdownOptions::keeps_line_breaks`] describes.
+    #[must_use]
+    pub fn with_line_breaks(mut self) -> Self {
+        self.options.keeps_line_breaks = true;
+        self
+    }
+
     /// Starts a new, empty reply, which [`MarkdownLog::append`] then grows;
     /// the reply before it is complete.
     pub fn push_reply(&mut self) {

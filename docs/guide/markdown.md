@@ -59,6 +59,10 @@ Each element draws in a theme role:
 | List markers                         | `Role::Accent` |
 | Quote bars, rules, and table borders | `Role::Border` |
 
+## Line breaks
+
+A single line break inside a paragraph is read as a space, as CommonMark asks. Chat apps often keep it instead. For that, pass `MarkdownOptions::default().with_line_breaks()` to `render_markdown_with`, or make the log with `MarkdownLog::new().with_line_breaks()`.
+
 ## Framing code
 
 `MarkdownOptions::default().with_framed_code()`, passed to `render_markdown_with`, sets code blocks apart: a rule above with the fence's language in it, a bar before each row, a rule below, and `Role::CodeBlock` behind the code to the right edge. `MarkdownLog::new().with_framed_code()` does it for every reply. A fence that names `diff` or `patch` renders as [a diff](#diffs).
