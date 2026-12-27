@@ -10,10 +10,10 @@ use crate::geometry::{Point, Rect};
 use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
 use crate::model::LineEdit;
 use crate::style::{Role, Style, Theme};
-#[cfg(feature = "syntax-core")]
-use crate::text::SyntaxHighlighter;
 use crate::text::width::width;
 use crate::text::{LayoutRow, RowCol, Text, TextLayout, WrapMode, wrap};
+#[cfg(feature = "syntax-core")]
+use crate::text::{Reuse, SyntaxHighlighter};
 
 use super::actions::EditAction;
 use super::bindings::Bindings;
@@ -288,7 +288,8 @@ impl TextArea {
             return;
         };
         let wanted = first.line..last.line + 1;
-        let Some(styled) = highlighter.styled_ranges(language, lines, wanted, theme) else {
+        let Some(styled) = highlighter.styled_ranges(language, lines, Reuse::Edited, wanted, theme)
+        else {
             return;
         };
         for (y, row) in (area.y..).zip(rows) {

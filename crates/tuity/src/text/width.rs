@@ -53,7 +53,10 @@ pub fn cluster_width(cluster: &str) -> usize {
 
 /// How many cells `text` takes, the sum of its clusters' widths.
 pub fn width(text: &str) -> usize {
-    text.graphemes(true).map(cluster_width).sum()
+    match is_printable_ascii(text) {
+        true => text.len(),
+        false => text.graphemes(true).map(cluster_width).sum(),
+    }
 }
 
 /// Each grapheme cluster of `text` with its byte offset and width.
@@ -69,6 +72,9 @@ pub fn clusters(text: &str) -> impl Iterator<Item = Cluster<'_>> {
 /// a cluster: one that would stick out is left off whole, with everything
 /// after it.
 pub fn truncate(text: &str, cells: usize) -> &str {
+    if is_printable_ascii(text) {
+        return &text[..cells.min(text.len())];
+    }
     let mut used = 0;
     for cluster in clusters(text) {
         used += cluster.width;
@@ -108,12 +114,20 @@ pub fn ellipsize(text: &str, cells: usize) -> Cow<'_, str> {
     Cow::Owned(cut)
 }
 
+/// Whether each byte of `text` is a character of one cell, so that it needs
+/// no splitting into clusters.
+fn is_printable_ascii(text: &str) -> bool {
+    text.bytes().all(|byte| matches!(byte, b' '..=b'~'))
+}
+
 // ========================================================================
 // Tests
 // ========================================================================
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -160,5 +174,22 @@ mod tests {
     fn test_clusters_report_byte_offsets() {
         let offsets: Vec<usize> = clusters("a漢b").map(|cluster| cluster.offset).collect();
         assert_eq!(offsets, [0, 1, 4]);
+    }
+
+    proptest! {
+        #[test]
+        fn test_plain_text_measures_as_its_clusters_do(
+            text in "[ -~]{0,12}[\t\r\n漢\u{301}]?[ -~]{0,4}",
+            cells in 0usize..20,
+        ) {
+            let mut used = 0;
+            let fitting = clusters(&text).take_while(|cluster| {
+                used += cluster.width;
+                used <= cells
+            });
+            let kept: String = fitting.map(|cluster| cluster.text).collect();
+            prop_assert_eq!(truncate(&text, cells), kept);
+            prop_assert_eq!(width(&text), clusters(&text).map(|cluster| cluster.width).sum::<usize>());
+        }
     }
 }

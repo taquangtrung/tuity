@@ -119,10 +119,23 @@ struct HighlightedBlock {
     scope: String,
     /// The spans of its leading lines, as many as were asked for.
     spans: Vec<Vec<Span>>,
+    /// The styled bytes of its leading lines, `None` for one not asked for.
+    styled: Vec<Option<StyledRanges>>,
     /// The style of each of [`HIGHLIGHT_NAMES`].
     styles: Vec<Style>,
     /// The lines with their tokens, re-tokenized only where they changed.
     text: TokenizedText,
+}
+
+/// Which kept block a text may take over, changing it, rather than be read
+/// from its start.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Reuse {
+    /// One with any line the same: the text is edited in place.
+    Edited,
+    /// One it has most of the leading lines of: the text only grows. Two
+    /// texts alike, as the sides of a diff, are then each kept.
+    Grown,
 }
 
 /// How a highlight name is drawn when the theme sets no style for it.
@@ -218,7 +231,7 @@ impl SyntaxHighlighter {
         base: Style,
         theme: &Theme,
     ) -> Option<Vec<Vec<Span>>> {
-        self.with_block(language, code, base, theme, |block| {
+        self.with_block(language, code, Reuse::Grown, base, theme, |block| {
             for index in block.spans.len()..block.text.len() {
                 let (line, tokens) = (block.text.text(index), block.text.tokens(index));
                 let spans = self.line_spans(line, tokens, base, &block.styles);
@@ -235,18 +248,32 @@ impl SyntaxHighlighter {
         &self,
         language: &str,
         code: &[&str],
+        reuse: Reuse,
         wanted: Range<usize>,
         theme: &Theme,
     ) -> Option<Vec<StyledRanges>> {
-        self.with_block(language, code, Style::new(), theme, |block| {
+        self.with_block(language, code, reuse, Style::new(), theme, |block| {
             let wanted = wanted.start..wanted.end.min(block.text.len());
+            let HighlightedBlock {
+                styled,
+                styles,
+                text,
+                ..
+            } = block;
+            styled.resize(styled.len().max(wanted.end), None);
             let lines = wanted.map(|index| {
-                let tokens = block.text.tokens(index).iter();
-                let pieces = tokens.map(|token| {
-                    let style = self.token_style(token, Style::new(), &block.styles);
-                    (token.start..token.end, style)
+                let line = styled[index].get_or_insert_with(|| {
+                    let mut pieces = StyledRanges::new();
+                    for token in text.tokens(index) {
+                        let style = self.token_style(token, Style::new(), styles);
+                        match pieces.last_mut() {
+                            Some((bytes, last)) if *last == style => bytes.end = token.end,
+                            Some(_) | None => pieces.push((token.start..token.end, style)),
+                        }
+                    }
+                    pieces
                 });
-                pieces.collect()
+                line.clone()
             });
             lines.collect()
         })
@@ -259,6 +286,7 @@ impl SyntaxHighlighter {
         &self,
         language: &str,
         code: &[&str],
+        reuse: Reuse,
         base: Style,
         theme: &Theme,
         read: impl FnOnce(&mut HighlightedBlock) -> T,
@@ -275,9 +303,10 @@ impl SyntaxHighlighter {
             .entry(scope.clone())
             .or_insert_with(|| self.registry.grammar(&scope).ok().map(Tokenizer::new))
             .as_mut()?;
-        let mut block = take_block(blocks, scope, base, styles, code);
+        let mut block = take_block(blocks, scope, base, styles, code, reuse);
         let changed = block.text.update(tokenizer, code.iter().copied());
         block.spans.truncate(changed);
+        block.styled.truncate(changed);
         let result = read(&mut block);
         blocks.push(block);
         if blocks.len() > KEPT_BLOCKS {
@@ -366,29 +395,41 @@ fn name_style(name: &str, custom: &[(&str, Style)], theme: &Theme) -> Style {
         .unwrap_or_default()
 }
 
-/// The kept block of `blocks` sharing the most leading lines with `code`,
-/// taken out, when one was highlighted with the same `scope`, `base`, and
-/// `styles`; otherwise a new, empty block.
+/// The kept block of `blocks` sharing the most leading lines with `code`, or
+/// else the most lines in the same place, taken out, when `reuse` allows one
+/// highlighted with the same `scope`, `base`, and `styles`; otherwise a new,
+/// empty block.
 fn take_block(
     blocks: &mut Vec<HighlightedBlock>,
     scope: String,
     base: Style,
     styles: Vec<Style>,
     code: &[&str],
+    reuse: Reuse,
 ) -> HighlightedBlock {
-    let best = blocks
-        .iter()
-        .enumerate()
-        .filter(|(_, block)| block.scope == scope && block.base == base && block.styles == styles)
-        .map(|(index, block)| (matching_lines(block, code), index))
-        .filter(|(matching, _)| *matching > 0)
-        .max();
+    let best_by = |count: fn(&HighlightedBlock, &[&str]) -> usize| {
+        let alike = blocks.iter().enumerate().filter(|(_, block)| {
+            block.scope == scope && block.base == base && block.styles == styles
+        });
+        alike
+            .map(|(index, block)| (count(block, code), index))
+            .filter(|(matching, _)| *matching > 0)
+            .max()
+    };
+    let leading = best_by(leading_lines);
+    let best = match reuse {
+        Reuse::Edited => leading.or_else(|| best_by(lines_in_place)),
+        Reuse::Grown => {
+            leading.filter(|(matching, index)| 2 * matching >= blocks[*index].text.len())
+        }
+    };
     match best {
         Some((_, index)) => blocks.remove(index),
         None => HighlightedBlock {
             base,
             scope,
             spans: Vec::new(),
+            styled: Vec::new(),
             styles,
             text: TokenizedText::new(),
         },
@@ -396,11 +437,17 @@ fn take_block(
 }
 
 /// The leading lines of `block` the same as those of `code`.
-fn matching_lines(block: &HighlightedBlock, code: &[&str]) -> usize {
+fn leading_lines(block: &HighlightedBlock, code: &[&str]) -> usize {
     let kept = (0..block.text.len()).map(|index| block.text.text(index));
     kept.zip(code)
         .take_while(|(kept, line)| kept == *line)
         .count()
+}
+
+/// The lines of `block` the same as those of `code` in the same place.
+fn lines_in_place(block: &HighlightedBlock, code: &[&str]) -> usize {
+    let kept = (0..block.text.len()).map(|index| block.text.text(index));
+    kept.zip(code).filter(|(kept, line)| kept == *line).count()
 }
 
 // ========================================================================
@@ -546,6 +593,42 @@ mod tests {
         assert_eq!(style("i"), Style::new().with(Attributes::ITALIC));
         assert_eq!(style("q"), theme.style(Role::Dim));
         assert_eq!(style("-"), theme.style(Role::Accent));
+    }
+
+    #[test]
+    fn test_styled_lines_match_fresh_ones_after_edits_anywhere() {
+        let theme = Theme::dark();
+        let highlighter = SyntaxHighlighter::new();
+        let edits: [&[&str]; 5] = [
+            &["let a = 1;", "let b = 2;", "let c = 3;"],
+            &["/* let a = 1;", "let b = 2;", "let c = 3;"],
+            &["/* let a = 1;", "let b = 2; */", "let c = 3;"],
+            &["let a = 1;", "let b = 2;"],
+            &["", "let a = 1;", "let b = 2;", "let c = 3;"],
+        ];
+        for code in edits {
+            let kept =
+                highlighter.styled_ranges("rust", code, Reuse::Edited, 1..code.len(), &theme);
+            let fresh = SyntaxHighlighter::new();
+            let fresh = fresh.styled_ranges("rust", code, Reuse::Edited, 1..code.len(), &theme);
+            assert_eq!(kept, fresh, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn test_texts_alike_are_kept_apart_and_a_growing_one_in_place() {
+        let theme = Theme::dark();
+        let highlighter = SyntaxHighlighter::new();
+        let kept = |code: &[&str], reuse| {
+            highlighter.styled_ranges("rust", code, reuse, 0..code.len(), &theme);
+            highlighter.kept.lock().expect("a lock").blocks.len()
+        };
+        let (old, new) = (["a", "b", "c", "d"], ["a", "B", "c", "d"]);
+        assert_eq!(kept(&old, Reuse::Grown), 1);
+        assert_eq!(kept(&new, Reuse::Grown), 2, "the other side of a diff");
+        assert_eq!(kept(&old, Reuse::Grown), 2);
+        assert_eq!(kept(&["a", "b", "c", "d", "e"], Reuse::Grown), 2);
+        assert_eq!(kept(&["x", "B", "c", "d"], Reuse::Edited), 2);
     }
 
     #[test]

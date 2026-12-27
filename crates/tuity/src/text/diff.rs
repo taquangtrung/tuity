@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::sanitize::{SanitizeOptions, sanitize_from};
 use super::styled::{Line, Prefix, Span, Text};
 #[cfg(feature = "syntax-core")]
-use super::syntax::SyntaxHighlighter;
+use super::syntax::{Reuse, SyntaxHighlighter};
 use super::width::width;
 use super::word::is_word_char;
 use crate::style::{Role, Style, Theme};
@@ -426,7 +426,7 @@ fn highlight_side(
         .filter(|row| row.kind != other && row.kind != RowKind::Note)
         .collect();
     let code: Vec<&str> = rows.iter().map(|row| row.text).collect();
-    let styled = highlighter.styled_ranges(language, &code, 0..code.len(), theme);
+    let styled = highlighter.styled_ranges(language, &code, Reuse::Grown, 0..code.len(), theme);
     for (row, styled) in rows.iter_mut().zip(styled.into_iter().flatten()) {
         row.styled = styled;
     }

@@ -32,6 +32,7 @@
 - Add `MarkdownOptions::with_source_numbers`, to show list numbers as written.
 - Add `MarkdownOptions::without_indented_code`, to read indented blocks as text.
 - Add `MarkdownOptions::with_dashes_as_rules`, to read `---` under text as a rule.
+- Speed up typing into highlighted text and rendering highlighted diffs.
 - Add `MarkdownOptions::with_math`, to show TeX math in plain characters.
 - Add `MarkdownOptions::chat`, the options that suit what a chat model writes.
 - Fix footnotes, whose text was lost or shown as written.

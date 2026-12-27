@@ -27,6 +27,8 @@ pub use markdown::{MarkdownBlocks, MarkdownOptions, render_markdown, render_mark
 pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanitize};
 pub use styled::{Line, Prefix, Span, Text};
 #[cfg(feature = "syntax-core")]
+pub(crate) use syntax::Reuse;
+#[cfg(feature = "syntax-core")]
 pub use syntax::{GrammarError, SyntaxHighlighter};
 pub(crate) use word::is_word_char;
 pub use wrap::{LayoutRow, LineOffset, RowCol, TextLayout, WrapMode, wrap};
