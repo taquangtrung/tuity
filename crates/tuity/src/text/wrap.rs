@@ -35,7 +35,7 @@ pub struct LayoutRow {
     /// The source line the row belongs to.
     pub line: usize,
     /// The cells its line's prefix takes before the text; a prefix that
-    /// would leave none for the text is cut.
+    /// would leave no room for the text is cut.
     pub prefix: u16,
     /// The bytes of the line, its spans' text joined, the row shows.
     pub range: Range<usize>,
@@ -109,11 +109,14 @@ struct BreakPoint {
 // ========================================================================
 
 impl Margins {
-    /// Those of `line` at `width` cells, leaving each row one at least.
+    /// Those of `line` at `width` cells, leaving each row one at least when
+    /// it has text; without any, a prefix may take the whole width.
     fn new(line: &Line, width: usize) -> Self {
+        let has_text = line.spans.iter().any(|span| !span.content.is_empty());
+        let room = width.saturating_sub(usize::from(has_text));
         let cells = |is_first| {
             let taken: usize = line.prefix_spans(is_first).iter().map(Span::width).sum();
-            taken.min(width.saturating_sub(1))
+            taken.min(room)
         };
         Self {
             first: cells(true),

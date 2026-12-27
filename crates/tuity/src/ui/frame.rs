@@ -828,6 +828,22 @@ mod tests {
     }
 
     #[test]
+    fn test_decoration_reaches_the_last_column_and_is_cut_there() {
+        let rule = Line::decoration(vec![Span::raw("+--"), Span::raw("--")]);
+        for (width, expected) in [(5, "+----"), (4, "+---")] {
+            let text = Text::from(rule.clone());
+            let block = CachedBlock {
+                layout: wrap(&text, width, WrapMode::Word),
+                text,
+            };
+            let drawn = with_frame(Size::new(width, 1), |frame| {
+                frame.draw_layout(frame.area(), &block, 0);
+            });
+            assert_eq!(drawn.row_text(0), expected);
+        }
+    }
+
+    #[test]
     fn test_filled_line_reaches_the_right_edge_on_every_row_and_in_scrollback() {
         let band = Style::new().bg(Color::Indexed(22));
         let filled = Line::styled("ab cde", band).with_fill(band);

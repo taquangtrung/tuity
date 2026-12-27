@@ -877,7 +877,8 @@ mod tests {
             let line = &text.lines[row.line];
             let prefix = line.prefix_spans(row.range.start == 0).iter();
             let prefix: String = prefix.map(|span| span.content.as_ref()).collect();
-            let drawn = prefix + &line.plain()[row.range.clone()];
+            let drawn = truncate(&prefix, usize::from(row.prefix)).to_owned()
+                + &line.plain()[row.range.clone()];
             drawn.trim_end().to_owned()
         };
         layout.rows().iter().map(row).collect()
