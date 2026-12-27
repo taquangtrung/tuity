@@ -11,6 +11,7 @@ mod app;
 mod control;
 pub mod controls;
 mod element;
+mod inspector;
 pub mod layout;
 mod store;
 

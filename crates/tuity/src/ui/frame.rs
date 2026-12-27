@@ -279,6 +279,13 @@ impl<'a> Frame<'a> {
         self.target().patch_style(area, style);
     }
 
+    /// Lays `style` over every cell of `area`, a part of the screen, on
+    /// whichever layer shows there.
+    pub(crate) fn highlight(&mut self, area: Rect, style: Style) {
+        self.base.patch_style(area, style);
+        self.overlay.cells.patch_style(area, style);
+    }
+
     /// Shows the terminal cursor at `cursor` when it is inside the clip,
     /// or hides it with `None`.
     pub fn set_cursor(&mut self, cursor: Option<Cursor>) {

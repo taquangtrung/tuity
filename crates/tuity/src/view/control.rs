@@ -8,7 +8,7 @@
 //! app: a control reports a change into [`Calls`], and the calls run on
 //! `&mut App` once the tree is dropped.
 
-use std::any::Any;
+use std::any::{self, Any};
 use std::fmt;
 use std::rc::Rc;
 use std::time::Instant;
@@ -97,6 +97,9 @@ pub(super) trait Node<A> {
 
     /// Whether `widget` is this control's kind of widget.
     fn owns(&self, widget: &dyn Any) -> bool;
+
+    /// The name of the type of its widget.
+    fn widget_name(&self) -> &'static str;
 
     /// [`Control::sync`].
     fn sync(&self, widget: &mut dyn Any);
@@ -219,6 +222,11 @@ impl<A, C: Control<A>> Node<A> for C {
 
     fn owns(&self, widget: &dyn Any) -> bool {
         widget.is::<C::Widget>()
+    }
+
+    fn widget_name(&self) -> &'static str {
+        let name = any::type_name::<C::Widget>();
+        name.rsplit("::").next().unwrap_or(name)
     }
 
     fn sync(&self, widget: &mut dyn Any) {

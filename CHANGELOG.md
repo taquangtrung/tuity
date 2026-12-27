@@ -60,6 +60,7 @@
 - Add `Theme::parse`, to read a theme from a file.
 - Add the themes `catppuccin`, `dracula`, `gruvbox`, `nord`, and `solarized-light`: `Theme::named`.
 - Colour the whole fullscreen app with the background of a theme's `Role::Text`, when it has one.
+- Add `App::is_inspecting`, to show the elements under the pointer, the focus, and frame times.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

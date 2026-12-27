@@ -15,6 +15,7 @@ use crate::key::Key;
 use crate::style::Theme;
 
 use super::element::Element;
+use super::inspector::Inspector;
 use super::store::Store;
 use crate::backend::TerminalError;
 use crate::input::Input;
@@ -41,6 +42,8 @@ pub type Update<A> = Box<dyn FnOnce(&mut A) + Send>;
 pub struct ViewApp<A> {
     /// The app.
     app: A,
+    /// What the inspector remembers.
+    inspector: Inspector,
     /// The text selected off the screen, for an app that wants it.
     selection: ScreenSelection,
     /// Its widgets, by id.
@@ -68,6 +71,16 @@ pub trait App: Sized + 'static {
         None
     }
 
+    /// Whether to show, over the app, what its elements turned into: the one
+    /// under the pointer and those around it with their sizes, what has the
+    /// keyboard, and how long frames take. Turn it on by a key of your own
+    /// while building an app; with
+    /// [`MouseMode::AllMotion`](crate::backend::MouseMode::AllMotion) it
+    /// follows the pointer, else its last press or drag.
+    fn is_inspecting(&self) -> bool {
+        false
+    }
+
     /// Whether the app is done; asked after every input and update, since
     /// callbacks reach only the app's state.
     fn should_quit(&self) -> bool {
@@ -89,6 +102,7 @@ impl<A: App> ViewApp<A> {
     pub fn new(app: A) -> Self {
         Self {
             app,
+            inspector: Inspector::default(),
             selection: ScreenSelection::new(SCREEN_SELECTION),
             store: Store::new(),
         }
@@ -169,7 +183,9 @@ impl<A: App> Application for ViewApp<A> {
             _ => false,
         };
         let resized = matches!(input, Input::Resized(_));
-        if handled.used || ran || key_used || resized {
+        let inspected = matches!(input, Input::PointerButton(_) | Input::PointerMoved(_))
+            && self.app.is_inspecting();
+        if handled.used || ran || key_used || resized || inspected {
             cx.request_redraw();
         }
         if self.app.should_quit() {
@@ -186,12 +202,20 @@ impl<A: App> Application for ViewApp<A> {
     }
 
     fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
+        let started = Instant::now();
+        if self.app.is_inspecting() {
+            self.store.inspect();
+        }
         let root = self.app.view();
         self.store.sync(&root);
         let area = frame.area();
         self.store.draw(&root, frame, area, theme);
         if self.app.screen_selection().is_some() {
             self.selection.draw(frame, area, theme);
+        }
+        if let Some((drawn, pointer)) = self.store.take_inspected() {
+            self.inspector.draw(&drawn, pointer, frame, theme);
+            self.inspector.time(started.elapsed());
         }
     }
 

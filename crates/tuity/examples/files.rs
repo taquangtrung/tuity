@@ -1,7 +1,7 @@
 //! A file browser: a [`FileTree`](tuity::widgets::FileTree) beside the start
 //! of the chosen file, with a line between them to drag. The arrows move,
 //! open, and close, Enter shows a file, `.` shows hidden files, `r` reads
-//! the folders again, and `q` quits. Run with
+//! the folders again, F12 inspects the screen, and `q` quits. Run with
 //! `cargo run --example files -- [folder]`.
 
 use std::env;
@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
-use tuity::backend::TerminalError;
+use tuity::backend::{MouseMode, TerminalError};
 use tuity::key::{Key, KeyCode};
 use tuity::runtime::RunOptions;
 use tuity::text::{SanitizeOptions, Text, sanitize};
@@ -42,6 +42,8 @@ struct Browser {
     files: FileTree,
     /// Whether hidden files show.
     hidden: bool,
+    /// Whether the inspector shows.
+    inspecting: bool,
     /// The start of the file chosen, or why it cannot be shown.
     page: String,
     /// The columns the tree takes.
@@ -58,6 +60,7 @@ impl Browser {
         Self {
             files: FileTree::new(root),
             hidden: false,
+            inspecting: false,
             page: "Choose a file.".into(),
             side: SIDE,
         }
@@ -95,6 +98,7 @@ impl App for Browser {
 
     fn key(&mut self, key: Key, cx: &mut EventCx<'_>) -> bool {
         match key.code {
+            KeyCode::F(12) => self.inspecting = !self.inspecting,
             KeyCode::Char('q') => cx.quit(),
             KeyCode::Char('r') => self.files.refresh(),
             KeyCode::Char('.') => {
@@ -104,6 +108,10 @@ impl App for Browser {
             _ => return false,
         }
         true
+    }
+
+    fn is_inspecting(&self) -> bool {
+        self.inspecting
     }
 }
 
@@ -126,7 +134,8 @@ fn read_start(path: &Path) -> io::Result<String> {
 /// Runs the example until it quits.
 fn main() -> Result<(), TerminalError> {
     let root = env::args_os().nth(1).unwrap_or_else(|| ".".into());
-    run_app(RunOptions::default(), |_waker| Browser::new(root.into()))?;
+    let options = RunOptions::default().with_mouse(MouseMode::AllMotion);
+    run_app(options, |_waker| Browser::new(root.into()))?;
     Ok(())
 }
 

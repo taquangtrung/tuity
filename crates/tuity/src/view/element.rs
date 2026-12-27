@@ -44,6 +44,8 @@ pub struct Element<'a, A> {
     id: Option<WidgetId>,
     /// What it is.
     pub(super) kind: Kind<'a, A>,
+    /// Its name as given, for the inspector.
+    label: Option<Box<str>>,
     /// The layers it shows, a hidden one keeping its slot.
     pub(super) layers: Vec<Option<Layer<'a, A>>>,
     /// Its size and spacing.
@@ -114,6 +116,7 @@ impl<'a, A> Element<'a, A> {
             border: None,
             id: None,
             kind,
+            label: None,
             layers: Vec::new(),
             style: LayoutStyle::default(),
         }
@@ -129,6 +132,7 @@ impl<'a, A> Element<'a, A> {
     #[must_use]
     pub fn id(mut self, name: &str) -> Self {
         self.id = Some(WidgetId::new(name));
+        self.label = Some(name.into());
         self
     }
 
@@ -232,6 +236,23 @@ impl<'a, A> Element<'a, A> {
     /// The name given with [`Element::id`], if any.
     pub(super) fn name(&self) -> Option<WidgetId> {
         self.id
+    }
+
+    /// What it is and its name, for the inspector.
+    pub(super) fn describe(&self) -> String {
+        let kind = match &self.kind {
+            Kind::Container(container) => match container.axis {
+                Axis::Column => "Column",
+                Axis::Row => "Row",
+            },
+            Kind::Control(node) => node.widget_name(),
+            Kind::Scroll(_) => "Scroll",
+            Kind::Text(_) => "Text",
+        };
+        match &self.label {
+            Some(name) => format!("{kind} #{name}"),
+            None => kind.to_owned(),
+        }
     }
 
     /// Whether it was named with [`Element::id`].

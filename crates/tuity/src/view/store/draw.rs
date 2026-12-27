@@ -185,6 +185,10 @@ impl Store {
         theme: &Theme,
         layers: &mut Vec<(WidgetId, &'t Layer<'a, A>)>,
     ) {
+        if let Some(drawn) = &mut self.inspected {
+            let size = (area.width, area.height);
+            drawn.enter(frame.on_screen(area), id, element.describe(), size);
+        }
         let framed = match &element.border {
             Some(title) => Block::new(id.child(BORDER_CHILD), Borders::ALL)
                 .title(title.clone())
@@ -212,6 +216,9 @@ impl Store {
             Kind::Text(text) => draw_text(text, frame, inner),
         }
         layers.extend(element.shown_layers(id));
+        if let Some(drawn) = &mut self.inspected {
+            drawn.leave();
+        }
     }
 
     /// Draws `layer`, with id `id`, in a popup above the frame, opening its

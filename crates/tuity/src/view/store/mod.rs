@@ -37,6 +37,7 @@ use self::scroll::Scroll;
 use self::sync::Shape;
 use super::control::{Calls, Node};
 use super::element::{Element, Kind, ROOT};
+use super::inspector::Drawn;
 use crate::input::Input;
 use crate::ui::{EventCx, Frame, WidgetId};
 
@@ -51,6 +52,8 @@ pub struct Store {
     aliases: HashMap<WidgetId, WidgetId>,
     /// The scroll elements drawn last, outermost first.
     drawn_scrolls: Vec<WidgetId>,
+    /// The elements of the frame, noted while the app is inspected.
+    inspected: Option<Drawn>,
     /// The cell the pointer was last seen over, if it has been seen.
     pointer: Option<Point>,
     /// Each scroll element's view.
@@ -152,6 +155,16 @@ impl Store {
             next += 1;
             self.draw_layer(id, layer, frame, theme, &mut layers);
         }
+    }
+
+    /// Notes every element drawn from here to [`Self::take_inspected`].
+    pub(super) fn inspect(&mut self) {
+        self.inspected = Some(Drawn::default());
+    }
+
+    /// The elements drawn since [`Self::inspect`], and where the pointer is.
+    pub(super) fn take_inspected(&mut self) -> Option<(Drawn, Option<Point>)> {
+        Some((self.inspected.take()?, self.pointer))
     }
 
     /// The rows `root` needs at `width`, layers left out.

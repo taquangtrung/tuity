@@ -269,6 +269,40 @@ impl App for Chat {
 
 On the low-level tier, a `Suggest` stands beside a `TextArea` or `TextField`: offer it each input first, call `update` with the editor's `value()` and `caret()` after each change, and draw it at the editor's `caret_cell()`.
 
+## Inspecting the screen
+
+While `App::is_inspecting` answers `true`, a panel over the app shows what the element under the pointer is, the ones it is in, and the size and place each got. It also shows what has the keyboard and how long frames take to draw. Turn it on with a key of your own:
+
+```rust
+use tuity::key::{Key, KeyCode};
+use tuity::text::Line;
+use tuity::ui::EventCx;
+use tuity::view::{App, Element, text};
+
+#[derive(Default)]
+struct Notes {
+    inspecting: bool,
+}
+
+impl App for Notes {
+    fn view(&self) -> Element<'_, Self> {
+        text(Line::raw("notes")).id("notes")
+    }
+
+    fn key(&mut self, key: Key, _cx: &mut EventCx<'_>) -> bool {
+        let used = key.code == KeyCode::F(12);
+        self.inspecting ^= used;
+        used
+    }
+
+    fn is_inspecting(&self) -> bool {
+        self.inspecting
+    }
+}
+```
+
+The panel follows the pointer when the options ask for `MouseMode::AllMotion`; otherwise it follows the last click or drag. Elements named with `.id` show their names, and the panel moves out of the pointer's way.
+
 ## When to stay on the low-level tier
 
 The view tier rebuilds the tree on every input and every frame. On a 9-field form that costs about 6 µs to handle a key and 52 µs for a whole frame (see [the `view_form` benchmark](../benchmarks/README.md)). That is small next to a terminal's frame budget, but it is not free. Stay on the low-level tier when:
