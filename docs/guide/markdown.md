@@ -87,6 +87,7 @@ let theme = Theme::dark().with_style(Role::Custom("markdown.quote"), italic);
 - `with_source_spacing()` puts a blank line between blocks only where the source has one, so text can sit right above its code. Without it, blocks are always apart.
 - `with_source_numbers()` shows each list number as written. Without it, a list counts on from its first number, as CommonMark asks.
 - `without_indented_code()` shows text indented by four columns as text, with its indent and line breaks. Without it, that is a code block, as CommonMark asks.
+- `with_dashes_as_rules()` reads `---` right under a line of text as a rule. Without it, the dashes make the text a heading, as CommonMark asks.
 - `with_link_targets()` shows a link's address after its text, for terminals without hyperlinks. A link whose text is its address shows it once.
 
 ## Line breaks

@@ -21,7 +21,7 @@ const UNSETTLED_BLOCKS: usize = 2;
 const RANGE_START_SHIFT: u32 = 32;
 
 /// What marks each line of a block quote.
-const QUOTE_MARK: char = '>';
+pub(super) const QUOTE_MARK: char = '>';
 
 // ========================================================================
 // Data Structures

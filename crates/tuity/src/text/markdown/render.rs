@@ -9,7 +9,7 @@ use std::sync::Arc;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
 
 use super::EXTENSIONS;
-use super::blocks::follows_blank_line;
+use super::blocks::{QUOTE_MARK, follows_blank_line};
 use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax-core")]
@@ -29,6 +29,11 @@ const ORDERED_SUFFIX: &str = ". ";
 
 /// The bar before each row of a block quote or of framed code.
 const BAR: &str = "│ ";
+
+/// The character that underlines a level 2 heading and draws a rule, and the
+/// fewest of them a rule takes.
+const DASH: char = '-';
+const MIN_RULE_DASHES: usize = 3;
 
 /// The indent that makes text a code block in CommonMark.
 const CODE_INDENT: &str = "    ";
@@ -133,6 +138,9 @@ const LABEL_ROLE: Role = Role::Dim;
 pub struct MarkdownOptions {
     /// The label of framed code whose fence names no language, if any.
     pub code_label: Option<Cow<'static, str>>,
+    /// Whether dashes right under a line of text are a rule, rather than what
+    /// makes the text a heading.
+    pub dashes_are_rules: bool,
     /// Whether code blocks are framed: their language in a rule above, a
     /// bar before each row, and [`Role::CodeBlock`] behind the code to the
     /// right edge. A copy holds the code alone. A fence naming a `diff`
@@ -172,6 +180,8 @@ struct Renderer<'t> {
     code_language: Option<String>,
     /// The open list items and block quotes, outermost first.
     containers: Vec<Container>,
+    /// The dashes under the open heading, when it is text above a rule.
+    dashes: Option<usize>,
     /// Whether the open code block is indented text to show as text.
     indented_text: bool,
     /// The spans of the paragraph, heading, or cell being built.
@@ -265,6 +275,13 @@ impl MarkdownOptions {
         self
     }
 
+    /// These options with `---` under a line of text read as a rule.
+    #[must_use]
+    pub fn with_dashes_as_rules(mut self) -> Self {
+        self.dashes_are_rules = true;
+        self
+    }
+
     /// These options with code blocks framed.
     #[must_use]
     pub fn with_framed_code(mut self) -> Self {
@@ -329,6 +346,7 @@ impl<'t> Renderer<'t> {
             code: None,
             code_language: None,
             containers: Vec::new(),
+            dashes: None,
             indented_text: false,
             inline: Vec::new(),
             #[cfg(feature = "syntax-core")]
@@ -397,6 +415,13 @@ impl<'t> Renderer<'t> {
     fn open(&mut self, tag: Tag<'_>, range: &Range<usize>) {
         match tag {
             Tag::Heading { level, .. } => {
+                if self.options.dashes_are_rules {
+                    self.dashes = underline_dashes(&self.source[range.clone()]);
+                }
+                if self.dashes.is_some() {
+                    self.styles.push(Style::new());
+                    return;
+                }
                 let depth = heading_depth(level);
                 let title = self.part_style(HEADING_PARTS[depth - 1], HEADING_ROLE);
                 self.styles.push(title);
@@ -459,7 +484,7 @@ impl<'t> Renderer<'t> {
             }
             TagEnd::Heading(_) => {
                 self.styles.pop();
-                self.end_block();
+                self.close_heading();
             }
             TagEnd::BlockQuote(_) => {
                 self.flush_inline();
@@ -503,6 +528,20 @@ impl<'t> Renderer<'t> {
             | TagEnd::DefinitionList
             | TagEnd::DefinitionListDefinition
             | TagEnd::MetadataBlock(_) => {}
+        }
+    }
+
+    /// Closes a heading, or the text above a rule and the rule; fewer dashes
+    /// than a rule takes are shown as written.
+    fn close_heading(&mut self) {
+        let dashes = self.dashes.take();
+        if let Some(count) = dashes.filter(|count| *count < MIN_RULE_DASHES) {
+            let style = self.style();
+            self.push_span(&format!("\n{}", DASH.to_string().repeat(count)), style);
+        }
+        self.end_block();
+        if dashes.is_some_and(|count| count >= MIN_RULE_DASHES) {
+            self.push_rule();
         }
     }
 
@@ -1114,6 +1153,14 @@ fn heading_depth(level: HeadingLevel) -> usize {
     }
 }
 
+/// The number of dashes underlining the text of `heading`, or `None` when
+/// something else makes it a heading.
+fn underline_dashes(heading: &str) -> Option<usize> {
+    let (_, underline) = heading.trim_end().rsplit_once('\n')?;
+    let dashes = underline.trim_start_matches(|c: char| c.is_whitespace() || c == QUOTE_MARK);
+    dashes.chars().all(|c| c == DASH).then_some(dashes.len())
+}
+
 /// The digits `item` starts with, blanks before them aside.
 fn leading_digits(item: &str) -> &str {
     let item = item.trim_start();
@@ -1346,6 +1393,32 @@ mod tests {
             shown("a\n> b\n>\n> c\n\nd"),
             ["a", "│ b", "│", "│ c", "", "d"]
         );
+    }
+
+    #[test]
+    fn test_dashes_under_text_draw_a_rule_but_other_headings_stay() {
+        let options = MarkdownOptions::default()
+            .with_dashes_as_rules()
+            .with_source_spacing();
+        let source = "above\n---\nbelow\n\n> quoted\n> ----\n\nT\n===\n## S\nlist\n-";
+        let text = render_markdown_with(source, 8, &Theme::dark(), &options);
+        assert_eq!(
+            drawn(&text, 8),
+            [
+                "above",
+                "────────",
+                "below",
+                "",
+                "│ quoted",
+                "│ ──────",
+                "",
+                "# T",
+                "## S",
+                "list",
+                "-",
+            ]
+        );
+        assert_eq!(text.lines[0].spans[0].style, Style::new());
     }
 
     #[test]
@@ -1659,7 +1732,7 @@ x = 1
         fn test_any_input_renders_without_panicking(source in "[-> *`#|:~\\[\\]()a-z0-9 \n]{0,120}", width in 0u16..40) {
             render_markdown(&source, width, &Theme::dark());
             framed(&source, width);
-            let options = MarkdownOptions::default().with_framed_code().with_source_spacing().without_indented_code();
+            let options = MarkdownOptions::default().with_framed_code().with_source_spacing().without_indented_code().with_dashes_as_rules();
             render_markdown_with(&source, width, &Theme::dark(), &options);
         }
 
