@@ -48,6 +48,7 @@ How the output is laid out:
 - **Paragraphs, headings, and list items** stay one line each. The transcript wraps them, and a copied selection joins them back.
 - **Indents and quote bars** are [prefixes](transcript.md#prefixes-and-decoration), drawn on every wrapped row and left out of a copy. List bullets and numbers are copied.
 - **Code blocks** keep their lines as written, under a dim line that names the fence's language and is not copied. A fence that a stream has not closed yet renders as code up to where the stream is.
+- **Tables** fit the width: when the columns are too wide together, the widest are narrowed and their cells wrap.
 - **Links** become linked spans (see [hyperlinks](transcript.md#hyperlinks)).
 
 Each element draws in a theme role:

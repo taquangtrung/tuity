@@ -2,6 +2,7 @@
 //! and quote rows wrapping under their markers.
 
 use std::mem;
+use std::ops::Range;
 use std::sync::Arc;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
@@ -12,7 +13,7 @@ use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax")]
 use crate::text::syntax::SyntaxHighlighter;
 use crate::text::width::{truncate, width};
-use crate::text::{DiffOptions, Line, Prefix, Span, Text, render_diff};
+use crate::text::{DiffOptions, Line, Prefix, Span, Text, WrapMode, render_diff, wrap};
 
 // ========================================================================
 // Constants
@@ -402,7 +403,10 @@ impl<'t> Renderer<'t> {
                 }
             }
             TagEnd::TableCell => {
-                let cell = mem::take(&mut self.inline);
+                let mut cell = mem::take(&mut self.inline);
+                for span in &mut cell {
+                    span.content = span.content.replace('\n', " ").into();
+                }
                 if let Some(row) = self.table.as_mut().and_then(|table| table.rows.last_mut()) {
                     row.push(cell);
                 }
@@ -598,23 +602,39 @@ impl<'t> Renderer<'t> {
             .highlight(language, lines, base, self.theme)
     }
 
-    /// Closes a table, its columns as wide as their widest cell.
+    /// Closes a table, its columns as wide as their widest cell where that
+    /// fits, else with the widest narrowed and their cells wrapped.
     fn close_table(&mut self) {
         let Some(table) = self.table.take() else {
             return;
         };
         let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0);
-        let widths: Vec<usize> = (0..columns)
+        let natural: Vec<usize> = (0..columns)
             .map(|column| {
                 let cells = table.rows.iter().filter_map(|row| row.get(column));
                 cells.map(|cell| spans_width(cell)).max().unwrap_or(0)
             })
             .collect();
+        let separators = width(CELL_SEPARATOR) * columns.saturating_sub(1);
+        let room = usize::from(self.content_width()).saturating_sub(separators);
+        let widths = fit_columns(&natural, room);
         let rule = self.theme.style(RULE_ROLE);
         for (index, row) in table.rows.iter().enumerate() {
             let head = index < table.head_rows;
-            let spans = self.table_row(row, &widths, &table.alignments, head);
-            self.emit(spans);
+            let cells: Vec<Vec<Vec<Span>>> = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, width)| wrap_cell(cell, *width))
+                .collect();
+            let height = cells.iter().map(Vec::len).max().unwrap_or(1);
+            for line in 0..height {
+                let pieces: Vec<&[Span]> = cells
+                    .iter()
+                    .map(|cell| cell.get(line).map_or(&[][..], Vec::as_slice))
+                    .collect();
+                let spans = self.table_row(&pieces, &widths, &table.alignments, head);
+                self.emit(spans);
+            }
             if head && index + 1 == table.head_rows {
                 let parts: Vec<String> =
                     widths.iter().map(|w| RULE.to_string().repeat(*w)).collect();
@@ -624,11 +644,11 @@ impl<'t> Renderer<'t> {
         self.owe_gap();
     }
 
-    /// The spans of one table row: each cell padded to its column's width
+    /// The spans of one line of a table row: each cell's piece padded to its column's width
     /// as its alignment asks, `head` cells in the heading style.
     fn table_row(
         &self,
-        row: &[Vec<Span>],
+        row: &[&[Span]],
         widths: &[usize],
         alignments: &[Alignment],
         head: bool,
@@ -640,8 +660,8 @@ impl<'t> Renderer<'t> {
             if column > 0 {
                 spans.push(Span::styled(CELL_SEPARATOR, rule));
             }
-            let cell = row.get(column).map_or(&[][..], Vec::as_slice);
-            let slack = column_width - spans_width(cell);
+            let cell = row.get(column).copied().unwrap_or_default();
+            let slack = column_width.saturating_sub(spans_width(cell));
             let alignment = alignments.get(column).copied().unwrap_or(Alignment::None);
             let (before, after) = match alignment {
                 Alignment::None | Alignment::Left => (0, slack),
@@ -656,7 +676,6 @@ impl<'t> Renderer<'t> {
                 if head {
                     span.style = heading.patch(span.style);
                 }
-                span.content = span.content.replace('\n', " ").into();
                 spans.push(span);
             }
             if after > 0 {
@@ -865,7 +884,7 @@ impl<'t> Renderer<'t> {
 /// Each paragraph, heading, list item, and line of code stays one line, so
 /// the transcript wraps it and a copied selection joins it back. Indents,
 /// quote bars, and a code block's language are drawn on every row that needs
-/// them but are never copied; `width` sizes the rules. Code keeps its lines as
+/// them but are never copied; `width` sizes the rules and fits the tables. Code keeps its lines as
 /// written, and unfinished input, such as a fence a stream has not closed
 /// yet, renders as far as it goes. Call it from
 /// [`TranscriptSource::build`](crate::widgets::TranscriptSource::build) with
@@ -931,6 +950,60 @@ fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(Span::width).sum()
 }
 
+/// The width of each column of a table whose cells need `natural`, together
+/// at most `room`: the widest columns share what the narrower ones leave.
+/// Each keeps one cell at least, however little room there is.
+fn fit_columns(natural: &[usize], room: usize) -> Vec<usize> {
+    let mut room = room.max(natural.len());
+    if natural.iter().sum::<usize>() <= room {
+        return natural.to_vec();
+    }
+    let mut order: Vec<usize> = (0..natural.len()).collect();
+    order.sort_by_key(|column| natural[*column]);
+    let mut widths = natural.to_vec();
+    for (index, column) in order.iter().enumerate() {
+        let share = room / (order.len() - index);
+        widths[*column] = natural[*column].min(share);
+        room -= widths[*column];
+    }
+    widths
+}
+
+/// The lines `cell` takes in a column of `width` cells.
+fn wrap_cell(cell: &[Span], width: usize) -> Vec<Vec<Span>> {
+    if spans_width(cell) <= width {
+        return vec![cell.to_vec()];
+    }
+    let text = Text::from(Line::new(cell.to_vec()));
+    let width = u16::try_from(width).unwrap_or(u16::MAX);
+    wrap(&text, width, WrapMode::Word)
+        .rows()
+        .iter()
+        .map(|row| {
+            let mut spans = spans_in(cell, &row.range);
+            trim_end(&mut spans);
+            spans
+        })
+        .collect()
+}
+
+/// The part of `spans` within the bytes `range` of their text joined.
+fn spans_in(spans: &[Span], range: &Range<usize>) -> Vec<Span> {
+    let mut start = 0;
+    let mut parts = Vec::new();
+    for span in spans {
+        let end = start + span.content.len();
+        let (from, to) = (range.start.max(start), range.end.min(end));
+        if from < to {
+            let mut part = span.clone();
+            part.content = span.content[from - start..to - start].to_owned().into();
+            parts.push(part);
+        }
+        start = end;
+    }
+    parts
+}
+
 /// Drops the whitespace at the end of `spans`, and spans left empty.
 fn trim_end(spans: &mut Vec<Span>) {
     while let Some(last) = spans.last_mut() {
@@ -953,8 +1026,8 @@ mod tests {
 
     use super::*;
     use crate::style::Color;
+    use crate::text::LayoutRow;
     use crate::text::width::width as columns;
-    use crate::text::{LayoutRow, WrapMode, wrap};
 
     /// The rows of `source` rendered and wrapped at `width` in the dark theme.
     fn rows(source: &str, width: u16) -> Vec<String> {
@@ -1239,6 +1312,40 @@ x = 1
     }
 
     #[test]
+    fn test_wide_table_wraps_its_widest_cells_in_aligned_columns() {
+        let source = "| id | note |\n|---:|---|\n| 7 | one **two three** four |\n| 8 | five |";
+        assert_eq!(
+            rows(source, 15),
+            [
+                "id │ note",
+                "───┼───────────",
+                " 7 │ one two",
+                "   │ three four",
+                " 8 │ five",
+            ]
+        );
+        let text = render_markdown(source, 15, &Theme::dark());
+        let bold = |line: &Line| {
+            let spans = line.spans.iter();
+            let bold = spans.filter(|span| span.style.attributes.contains(Attributes::BOLD));
+            bold.map(|span| span.content.to_string())
+                .collect::<String>()
+        };
+        assert_eq!(
+            (bold(&text.lines[2]), bold(&text.lines[3])),
+            ("two".into(), "three".into())
+        );
+    }
+
+    #[test]
+    fn test_narrowed_columns_take_all_the_room() {
+        assert_eq!(fit_columns(&[2, 30, 40], 20), [2, 9, 9]);
+        assert_eq!(fit_columns(&[2, 30, 40], 21), [2, 9, 10]);
+        assert_eq!(fit_columns(&[2, 3], 20), [2, 3]);
+        assert_eq!(fit_columns(&[5, 5], 0), [1, 1]);
+    }
+
+    #[test]
     fn test_link_text_carries_its_url() {
         let span = span_of("see [docs](https://a.example)", "docs");
         assert_eq!(span.link.as_deref(), Some("https://a.example"));
@@ -1284,6 +1391,27 @@ x = 1
             for row in drawn(&framed(&format!("```{label}\n{code}\n```"), width), width) {
                 prop_assert!(columns(&row) <= usize::from(width), "{row:?} at {width}");
             }
+        }
+
+        #[test]
+        fn test_table_rows_fit_the_width_and_keep_every_word(
+            cells in prop::collection::vec("[a-z表]{1,9}( [a-z表]{1,9}){0,4}", 6),
+            width in 16u16..60,
+        ) {
+            let source = format!(
+                "|{}|{}|{}|\n|---|---|---|\n|{}|{}|{}|",
+                cells[0], cells[1], cells[2], cells[3], cells[4], cells[5]
+            );
+            let rows = rows(&source, width);
+            for row in &rows {
+                prop_assert!(columns(row) <= usize::from(width), "{row:?} at {width}");
+            }
+            let letters = |text: &str| {
+                let mut letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
+                letters.sort_unstable();
+                letters
+            };
+            prop_assert_eq!(letters(&rows.concat()), letters(&cells.concat()));
         }
 
         #[test]

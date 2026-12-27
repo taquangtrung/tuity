@@ -20,6 +20,7 @@
 - Add `MarkdownOptions::with_link_targets`, to show each link's address after its text.
 - Add custom roles for heading levels, inline code, and quotes, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
+- Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 - Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.
 - Fix a click beside a link counting as a click on it.
