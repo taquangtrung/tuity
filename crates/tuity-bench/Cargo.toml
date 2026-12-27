@@ -26,6 +26,10 @@ name = "replay"
 harness = false
 
 [[bench]]
+name = "transcript_search"
+harness = false
+
+[[bench]]
 name = "view_form"
 harness = false
 
