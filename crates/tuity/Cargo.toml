@@ -117,6 +117,10 @@ name = "tabs"
 test = true
 
 [[example]]
+name = "suggest"
+test = true
+
+[[example]]
 name = "text_area"
 test = true
 

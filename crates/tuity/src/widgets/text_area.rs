@@ -61,6 +61,8 @@ static DEFAULT_KEYMAP: LazyLock<Keymap<EditAction>> = LazyLock::new(TextArea::de
 pub struct TextArea {
     /// The area last drawn into, for the pointer and vertical moves.
     area: Rect,
+    /// The cell the caret was last drawn in, if it showed.
+    caret_cell: Option<Point>,
     /// Whether a left press in the area is held, so moves select.
     dragging: bool,
     /// The text, caret, and selection.
@@ -92,6 +94,7 @@ impl TextArea {
     pub fn new(id: WidgetId) -> Self {
         Self {
             area: Rect::default(),
+            caret_cell: None,
             dragging: false,
             edit: LineEdit::multiline(""),
             focused: false,
@@ -192,6 +195,29 @@ impl TextArea {
     /// The value.
     pub fn value(&self) -> &str {
         self.edit.text()
+    }
+
+    /// The byte offset of the caret in the value.
+    pub fn caret(&self) -> usize {
+        self.edit.caret()
+    }
+
+    /// The cell the caret was last drawn in, or `None` when it did not
+    /// show, as without the keyboard.
+    pub fn caret_cell(&self) -> Option<Point> {
+        self.caret_cell
+    }
+
+    /// Puts `text` in place of the bytes `range` of the value, the caret
+    /// after it, as one change the user can undo.
+    ///
+    /// # Panics
+    ///
+    /// When `range` is not on character boundaries of the value.
+    pub fn replace(&mut self, range: Range<usize>, text: &str) {
+        self.edit.move_to(range.start, false);
+        self.edit.move_to(range.end, true);
+        self.edit.insert(text);
     }
 
     /// Gives up the sequence begun, typing its characters as a failed
@@ -439,10 +465,15 @@ impl Widget for TextArea {
             patch_cells(frame, left, lines[row.line], row, from..to, selected);
         }
         let visible = caret.row >= self.scroll && caret.row - self.scroll < height;
-        if self.focused && visible {
-            let y = area.y + saturate(caret.row - self.scroll);
+        self.caret_cell = (self.focused && visible).then(|| {
+            Point::new(
+                area.x + caret.col,
+                area.y + saturate(caret.row - self.scroll),
+            )
+        });
+        if let Some(position) = self.caret_cell {
             frame.set_cursor(Some(Cursor {
-                position: Point::new(area.x + caret.col, y),
+                position,
                 shape: CursorShape::Bar,
             }));
         }

@@ -48,6 +48,8 @@
 - Add `TerminalTraits::probe` and `Theme::for_background`, to match the theme to the terminal.
 - Add `Progress`, a progress bar, and `progress` on the view tier.
 - Add `Toasts`, notices that leave by themselves, and `toasts` on the view tier.
+- Add `Suggest`, suggestions at the caret, and `suggest` on the view tier's text area.
+- Add `caret`, `caret_cell`, and `replace` to `TextArea` and `TextField`.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

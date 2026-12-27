@@ -49,6 +49,8 @@ static DEFAULT_KEYMAP: LazyLock<Keymap<EditAction>> = LazyLock::new(TextField::d
 pub struct TextField {
     /// The area last drawn into, for placing the caret on a click.
     area: Rect,
+    /// The cell the caret was last drawn in, if it showed.
+    caret_cell: Option<Point>,
     /// Whether a left press in the field is held, so moves select.
     dragging: bool,
     /// The text, caret, and selection.
@@ -94,6 +96,7 @@ impl TextField {
     pub fn new(id: WidgetId) -> Self {
         Self {
             area: Rect::default(),
+            caret_cell: None,
             dragging: false,
             edit: LineEdit::with_text(""),
             focused: false,
@@ -178,6 +181,29 @@ impl TextField {
         self.edit.text()
     }
 
+    /// The byte offset of the caret in the value.
+    pub fn caret(&self) -> usize {
+        self.edit.caret()
+    }
+
+    /// The cell the caret was last drawn in, or `None` when it did not
+    /// show, as without the keyboard.
+    pub fn caret_cell(&self) -> Option<Point> {
+        self.caret_cell
+    }
+
+    /// Puts `text` in place of the bytes `range` of the value, the caret
+    /// after it, as one change the user can undo.
+    ///
+    /// # Panics
+    ///
+    /// When `range` is not on character boundaries of the value.
+    pub fn replace(&mut self, range: Range<usize>, text: &str) {
+        self.edit.move_to(range.start, false);
+        self.edit.move_to(range.end, true);
+        self.edit.insert(text);
+    }
+
     /// Draws the field into the top row of `area` without registering it
     /// as a tab stop, for a widget the field is part of.
     pub(super) fn render(&mut self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
@@ -216,9 +242,12 @@ impl TextField {
             );
             frame.patch_style(selected, theme.style(Role::Selection));
         }
-        if self.focused {
+        self.caret_cell = self
+            .focused
+            .then(|| Point::new(row.x + saturate(caret - scroll), row.y));
+        if let Some(position) = self.caret_cell {
             frame.set_cursor(Some(Cursor {
-                position: Point::new(row.x + saturate(caret - scroll), row.y),
+                position,
                 shape: CursorShape::Bar,
             }));
         }

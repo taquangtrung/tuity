@@ -162,13 +162,15 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `select(options, chosen)` | the chosen value; opens a list | `on_change(T)` |
 | `text_field(value)` | one line, `.masked()` for a password | `on_change(String)`, `on_submit` |
 | `tabs(titles, selected)` | a row of titles, one selected | `on_select(index)` |
-| `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty, `.highlight(highlighter, language)` | `on_change(String)`, `on_submit` |
+| `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty, `.highlight(highlighter, language)`, `.suggest(&triggers)` | `on_change(String)`, `on_submit` |
 | `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |
 | `list(source)` | rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
 | `table(source, &columns)` | a header and rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
 | `transcript(source)` | blocks of a lent source | `on_click(hit)`, `.copy_on_select()`, `.scroll_to(id)`, `.search(query)` |
 | `status_line().left(segment).right(segment)` | segments dropped by priority | nothing |
 | `rule(title)` | a line across its row | nothing |
+| `progress(ratio)` | a bar with its percent, or a moving block for `None`; `.label(text)` | nothing |
+| `toasts(&toasts)` | notices in the corner, above everything, each leaving by itself | nothing |
 
 `text(content)` draws wrapped text.
 
@@ -191,6 +193,47 @@ To write a control of your own, implement [`Control`]:
 ## Testing
 
 `TreeWindow` runs a view app headless and finds controls by the text they show. See [testing a view app](testing.md#testing-a-view-app).
+
+## Suggestions while typing
+
+`.suggest(&triggers)` on a text area opens a list at the caret while a word starting with a trigger's mark is typed. Typing narrows it by fuzzy match, Up and Down move, Tab and Enter take the choice, and Escape closes it. While the list is open, Enter takes the choice and does not reach `on_submit`.
+
+```rust
+use tuity::view::controls::text_area;
+use tuity::view::{App, Element};
+use tuity::widgets::{Suggestion, Trigger};
+
+struct Chat {
+    draft: String,
+    triggers: Vec<Trigger<'static>>,
+    version: u64,
+}
+
+impl Chat {
+    fn new(commands: &'static [Suggestion], files: &'static [Suggestion]) -> Self {
+        Self {
+            draft: String::new(),
+            // A command only starts a message; a file may be named anywhere.
+            triggers: vec![Trigger::new('/', commands).at_start(), Trigger::new('@', files)],
+            version: 0,
+        }
+    }
+}
+
+impl App for Chat {
+    fn view(&self) -> Element<'_, Self> {
+        text_area(&self.draft, self.version)
+            .suggest(&self.triggers)
+            .on_change(|app: &mut Self, text| {
+                app.draft = text;
+                app.version += 1;
+            })
+            .into()
+    }
+}
+```
+
+On the low-level tier, a `Suggest` stands beside a `TextArea` or `TextField`: offer it each input first, call `update` with the editor's `value()` and `caret()` after each change, and draw it at the editor's `caret_cell()`.
 
 ## When to stay on the low-level tier
 

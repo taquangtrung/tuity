@@ -13,11 +13,14 @@ use super::forward_to_widget;
 use crate::input::Input;
 use crate::ui::{EventCx, Frame, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
-use crate::widgets::{EditAction, TextArea, TextResponse};
+use crate::widgets::{EditAction, Suggest, SuggestResponse, TextArea, TextResponse, Trigger};
 
 // ========================================================================
 // Constants
 // ========================================================================
+
+/// The child index of the suggestions' id under the text area's.
+const SUGGEST_CHILD: usize = 0;
 
 /// The rows a text area grows to unless told otherwise.
 const DEFAULT_MAX_ROWS: u16 = 5;
@@ -42,6 +45,8 @@ pub struct TextAreaControl<'a, A> {
     on_submit: Option<Callback<A, ()>>,
     /// The hint shown while the text is empty.
     placeholder: &'a str,
+    /// What is suggested while a word is typed.
+    triggers: &'a [Trigger<'a>],
     /// The app's text.
     value: &'a str,
     /// The app's count of changes to the text.
@@ -54,6 +59,8 @@ pub struct TextAreaControl<'a, A> {
 pub struct TextAreaState {
     /// The widget.
     area: TextArea,
+    /// The suggestions at its caret.
+    suggest: Suggest,
     /// The version it last took.
     version: Option<u64>,
 }
@@ -110,6 +117,15 @@ impl<'a, A> TextAreaControl<'a, A> {
         self.placeholder = hint;
         self
     }
+
+    /// Offers what `triggers` hold at the caret while a word starting with
+    /// one's mark is typed; while they show, Up and Down move among them,
+    /// Tab and Enter take one, and Escape closes them.
+    #[must_use]
+    pub fn suggest(mut self, triggers: &'a [Trigger<'a>]) -> Self {
+        self.triggers = triggers;
+        self
+    }
 }
 
 impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
@@ -120,6 +136,7 @@ impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
             area: TextArea::new(id)
                 .max_rows(self.max_rows)
                 .placeholder(self.placeholder),
+            suggest: Suggest::new(id.child(SUGGEST_CHILD)),
             version: None,
         }
     }
@@ -136,6 +153,7 @@ impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
             widget.version = Some(self.version);
             if widget.area.value() != self.value {
                 widget.area.set_value(self.value);
+                widget.suggest.close();
             }
         }
     }
@@ -147,6 +165,15 @@ impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
         cx: &mut EventCx<'_>,
         calls: &mut Calls<A>,
     ) -> bool {
+        match widget.suggest.handle(input) {
+            SuggestResponse::Accepted(taken) => {
+                widget.area.replace(taken.range, &taken.text);
+                calls.report(self.on_change.as_ref(), widget.area.value().to_owned());
+                return true;
+            }
+            SuggestResponse::Used => return true,
+            SuggestResponse::Ignored => {}
+        }
         let submits =
             matches!(input, Input::Key(key) if key.code == KeyCode::Enter && key.mods.is_empty());
         // A submit can type the keys of a sequence it broke off; the app
@@ -160,6 +187,10 @@ impl<A: 'static> Control<A> for TextAreaControl<'_, A> {
             return true;
         }
         let response = widget.area.handle(input, cx);
+        if response != TextResponse::Ignored {
+            let (text, caret) = (widget.area.value(), widget.area.caret());
+            widget.suggest.update(text, caret, self.triggers);
+        }
         let typed = response == TextResponse::Submitted && widget.area.value() != self.value;
         if response == TextResponse::Changed || typed {
             calls.report(self.on_change.as_ref(), widget.area.value().to_owned());
@@ -197,6 +228,9 @@ impl Widget for TextAreaState {
 
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
         self.area.draw(frame, area, theme);
+        if let Some(caret) = self.area.caret_cell() {
+            self.suggest.draw(frame, caret, self.area.id(), theme);
+        }
     }
 
     fn measure(&self, width: u16, theme: &Theme) -> usize {
@@ -205,6 +239,9 @@ impl Widget for TextAreaState {
 
     fn set_focused(&mut self, focused: bool) {
         self.area.set_focused(focused);
+        if !focused {
+            self.suggest.close();
+        }
     }
 
     fn is_focused(&self) -> bool {
@@ -231,6 +268,7 @@ pub fn text_area<A>(value: &str, version: u64) -> TextAreaControl<'_, A> {
         on_change: None,
         on_submit: None,
         placeholder: "",
+        triggers: &[],
         value,
         version,
     }
@@ -242,12 +280,16 @@ pub fn text_area<A>(value: &str, version: u64) -> TextAreaControl<'_, A> {
 
 #[cfg(all(test, feature = "testing"))]
 mod tests {
+    use std::sync::LazyLock;
+
     use crate::geometry::Size;
     use crate::text::Line;
 
     use super::*;
     use crate::testing::TreeWindow;
+    use crate::view::controls::button;
     use crate::view::{App, column, text};
+    use crate::widgets::Suggestion;
 
     /// Four lines in an area of the app's height, and a line below it.
     struct Growing {
@@ -276,6 +318,47 @@ mod tests {
                 .placeholder(self.hint)
                 .on_change(|app: &mut Self, text| {
                     app.text = text;
+                    app.version += 1;
+                })
+                .into()
+        }
+    }
+
+    /// A chat box offering commands, recording each text sent.
+    struct Chat {
+        sent: Vec<String>,
+        text: String,
+        triggers: Vec<Trigger<'static>>,
+        version: u64,
+    }
+
+    impl Chat {
+        fn new() -> Self {
+            static COMMANDS: LazyLock<Vec<Suggestion>> = LazyLock::new(|| {
+                vec![
+                    Suggestion::new("/clear").detail("forget the talk"),
+                    Suggestion::new("/help").detail("say what there is"),
+                ]
+            });
+            Self {
+                sent: Vec::new(),
+                text: String::new(),
+                triggers: vec![Trigger::new('/', &COMMANDS).at_start()],
+                version: 0,
+            }
+        }
+    }
+
+    impl App for Chat {
+        fn view(&self) -> Element<'_, Self> {
+            text_area(&self.text, self.version)
+                .suggest(&self.triggers)
+                .on_change(|app: &mut Self, text| {
+                    app.text = text;
+                    app.version += 1;
+                })
+                .on_submit(|app: &mut Self| {
+                    app.sent.push(std::mem::take(&mut app.text));
                     app.version += 1;
                 })
                 .into()
@@ -369,5 +452,65 @@ mod tests {
         assert_eq!(window.rows()[0], "Write");
         window.deliver(|app| app.hint = "Reply");
         assert_eq!(window.rows()[0], "Reply");
+    }
+
+    #[test]
+    fn test_enter_takes_a_suggestion_first_and_then_submits() {
+        let mut window = TreeWindow::new(Chat::new(), Size::new(40, 6));
+        window.key("<tab>").type_text("/h");
+        assert!(window.find("say what there is").is_some());
+        assert_eq!(window.find("/clear"), None);
+        window.key("RET");
+        assert_eq!(window.app().text, "/help ");
+        assert!(window.app().sent.is_empty());
+        window.key("RET");
+        assert_eq!(window.app().sent, ["/help "]);
+    }
+
+    #[test]
+    fn test_a_click_takes_the_suggestion_under_it() {
+        let mut window = TreeWindow::new(Chat::new(), Size::new(40, 6));
+        window.key("<tab>").type_text("/").click_on("/help");
+        assert_eq!(window.app().text, "/help ");
+        assert_eq!(window.find("/clear"), None, "they closed");
+    }
+
+    /// A chat box above a button its suggestions cover.
+    struct Covering(Chat);
+
+    impl App for Covering {
+        fn view(&self) -> Element<'_, Self> {
+            column([
+                text_area(&self.0.text, self.0.version)
+                    .suggest(&self.0.triggers)
+                    .on_change(|app: &mut Self, text| {
+                        app.0.text = text;
+                        app.0.version += 1;
+                    })
+                    .into(),
+                button("a wide button").into(),
+            ])
+        }
+    }
+
+    #[test]
+    fn test_a_click_on_a_suggestion_leaves_the_keyboard_with_the_editor() {
+        let mut window = TreeWindow::new(Covering(Chat::new()), Size::new(40, 6));
+        window.key("<tab>").type_text("/").click_on("/clear");
+        window.type_text("now");
+        assert_eq!(window.app().0.text, "/clear now");
+    }
+
+    #[test]
+    fn test_text_the_app_replaces_closes_the_suggestions() {
+        let mut window = TreeWindow::new(Chat::new(), Size::new(40, 6));
+        window.key("<tab>").type_text("/cl");
+        window.deliver(|app| {
+            app.text.clear();
+            app.version += 1;
+        });
+        assert_eq!(window.find("/clear"), None);
+        window.key("RET");
+        assert_eq!(window.app().sent, [""], "nothing left to take");
     }
 }
