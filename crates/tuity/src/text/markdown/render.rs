@@ -5,12 +5,12 @@ use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
-use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::EXTENSIONS;
 use super::blocks::{QUOTE_MARK, follows_blank_line};
 use super::code::{CodeBlock, CodeLook};
-use super::math::superscript;
+use super::math::{math_lines, superscript};
 use super::options::MarkdownOptions;
 use super::parts::{
     CODE_ROLE, FRAME_PART, HEADING_ROLE, RULE, RULE_ROLE, part_style, spans_width, trim_end,
@@ -58,6 +58,12 @@ const MIN_RULE_WIDTH: u16 = 1;
 
 /// The custom role a theme sets inline code apart from code blocks with.
 const INLINE_CODE_PART: &str = "markdown.inline_code";
+
+/// The custom role a theme sets math apart from inline code with.
+const MATH_PART: &str = "markdown.math";
+
+/// The indent of math on lines of its own, never copied.
+const MATH_INDENT: &str = "  ";
 
 /// The role of a numbered footnote's mark, and the custom role a theme sets
 /// it apart with.
@@ -202,7 +208,11 @@ impl<'t> Renderer<'t> {
             Event::Start(tag) => self.open(tag, range),
             Event::End(tag) => self.close(tag),
             Event::Text(text) => self.push_text(&text),
-            Event::Code(code) | Event::InlineMath(code) | Event::DisplayMath(code) => {
+            Event::DisplayMath(tex) => self.push_math(&tex, range, true),
+            Event::InlineMath(tex) => self.push_math(&tex, range, false),
+            // A break after math on lines of its own is that of the line.
+            Event::SoftBreak if self.inline.is_empty() => {}
+            Event::Code(code) => {
                 let code_style = part_style(self.theme, INLINE_CODE_PART, CODE_ROLE);
                 let style = self.style().patch(code_style);
                 self.push_span(&code, style);
@@ -564,6 +574,31 @@ impl<'t> Renderer<'t> {
         self.inline.push(span);
     }
 
+    /// Adds the math `tex`, read with its `$` marks from the bytes `range`, to
+    /// the inline run or, when `on_own_lines`, below it; as written when the
+    /// marks are those of prices or variables.
+    fn push_math(&mut self, tex: &str, range: &Range<usize>, on_own_lines: bool) {
+        if !stands_alone(self.source, range) {
+            let style = self.style();
+            self.push_span(&self.source[range.clone()], style);
+            return;
+        }
+        let style = part_style(self.theme, MATH_PART, CODE_ROLE);
+        let style = self.style().patch(style);
+        let lines = math_lines(tex);
+        if !on_own_lines || self.table.is_some() {
+            self.push_span(&lines.join(" "), style);
+            return;
+        }
+        self.flush_inline();
+        for line in lines {
+            let shown = sanitize(&line, SanitizeOptions::default()).into_owned();
+            let indent = || vec![Span::raw(MATH_INDENT)];
+            let line = Line::new(vec![Span::styled(shown, style)]);
+            self.emit_line(line.with_prefix(Prefix::new(indent(), indent())));
+        }
+    }
+
     /// Adds a thematic break across the width left by the prefixes.
     fn push_rule(&mut self) {
         self.flush_inline();
@@ -774,7 +809,11 @@ pub fn render_markdown_with(
 
 /// The source of `renderer` read as Markdown and rendered.
 fn render(mut renderer: Renderer<'_>) -> Text {
-    for (event, range) in Parser::new_ext(renderer.source, EXTENSIONS).into_offset_iter() {
+    let extensions = match renderer.options.renders_math {
+        true => EXTENSIONS.union(Options::ENABLE_MATH),
+        false => EXTENSIONS,
+    };
+    for (event, range) in Parser::new_ext(renderer.source, extensions).into_offset_iter() {
         renderer.apply(event, &range);
     }
     renderer.finish()
@@ -797,6 +836,13 @@ fn starts_block(event: &Event<'_>) -> bool {
                     | Tag::Table(_)
             )
     )
+}
+
+/// Whether no letter or digit touches the bytes `range` of `source`.
+fn stands_alone(source: &str, range: &Range<usize>) -> bool {
+    let before = source[..range.start].chars().next_back();
+    let after = source[range.end..].chars().next();
+    !before.into_iter().chain(after).any(|c| c.is_alphanumeric())
 }
 
 /// How a footnote's `label` is shown where it is referred to and before its
@@ -1311,6 +1357,21 @@ x = 1
             "Next",
         ];
         assert_eq!(drawn(&text, 12), expected);
+    }
+
+    #[test]
+    fn test_math_is_shown_plain_and_prices_and_variables_as_written() {
+        let theme = Theme::dark();
+        let options = MarkdownOptions::default().with_math();
+        let shown = |source: &str| drawn(&render_markdown_with(source, 40, &theme, &options), 40);
+        assert_eq!(shown("so $x^2$, (*$\\pi$*)"), ["so x², (π)"]);
+        for written in ["$5-$10 or US$3 and US$4", "$HOME/bin:$PATH", "set $A=$B"] {
+            assert_eq!(shown(written), [written]);
+        }
+        assert_eq!(rows("so $x^2$", 40), ["so $x^2$"], "unless asked for");
+        let source = "- so\n  $$\n  a \\\\\n  b\n  $$\n  then";
+        assert_eq!(shown(source), ["• so", "    a", "    b", "  then"]);
+        assert_eq!(shown("|a|\n|-|\n|$$x$$|"), ["a", "─", "x"]);
     }
 
     #[test]

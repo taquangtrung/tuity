@@ -44,6 +44,10 @@ pub struct MarkdownOptions {
     /// Whether blocks are apart by a blank line only where the source has
     /// one, rather than always.
     pub keeps_source_spacing: bool,
+    /// Whether TeX math between `$` or `$$` is shown in plain characters, as
+    /// `x²`, rather than as written. A `$` beside a word or a number on its
+    /// outer side is a price or a variable, not math.
+    pub renders_math: bool,
     /// Whether a link's address follows its text, for terminals that cannot
     /// open a linked span. A link whose text is its address shows it once.
     pub shows_link_targets: bool,
@@ -58,12 +62,14 @@ pub struct MarkdownOptions {
 impl MarkdownOptions {
     /// Options for what a chat model writes, line by line as it means it:
     /// line breaks, blank lines, and list numbers are kept, dashes under a
-    /// line are a rule, only fences make code, and code is framed.
+    /// line are a rule, only fences make code, code is framed, and math is
+    /// shown in plain characters.
     pub fn chat() -> Self {
         Self::default()
             .with_dashes_as_rules()
             .with_framed_code()
             .with_line_breaks()
+            .with_math()
             .with_source_numbers()
             .with_source_spacing()
             .without_indented_code()
@@ -118,6 +124,13 @@ impl MarkdownOptions {
     #[must_use]
     pub fn with_line_breaks(mut self) -> Self {
         self.keeps_line_breaks = true;
+        self
+    }
+
+    /// These options with TeX math shown in plain characters.
+    #[must_use]
+    pub fn with_math(mut self) -> Self {
+        self.renders_math = true;
         self
     }
 
