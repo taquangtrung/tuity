@@ -155,6 +155,8 @@ enum Target {
     Block(BlockId),
     /// A match, scrolled to the middle unless it is in view already.
     Match(BlockHit),
+    /// A block, brought into view by as few rows as that takes.
+    Reveal(BlockId),
 }
 
 /// One drawn row.
@@ -314,6 +316,13 @@ impl Transcript {
     /// block is; ask for a frame. An id the source lacks then is ignored.
     pub fn scroll_to_block(&mut self, id: BlockId) {
         self.target = Some(Target::Block(id));
+    }
+
+    /// Brings block `id` into view, scrolling as little as that takes: not
+    /// at all when it shows whole, or when it fills the view. The next draw
+    /// does it, as for [`Transcript::scroll_to_block`].
+    pub fn reveal_block(&mut self, id: BlockId) {
+        self.target = Some(Target::Reveal(id));
     }
 
     /// Scrolls to block `id` when it is not the one last asked for here.
@@ -683,7 +692,7 @@ impl Transcript {
     ) {
         self.resync(source);
         let (id, offset) = match target {
-            Target::Block(id) => (id, None),
+            Target::Block(id) | Target::Reveal(id) => (id, None),
             Target::Match(hit) => (hit.block, Some(hit.offset)),
         };
         let Some(index) = self.ids.iter().position(|known| *known == id) else {
@@ -707,6 +716,14 @@ impl Transcript {
             Target::Block(_) => row,
             Target::Match(_) if (shown..shown + height).contains(&row) => shown,
             Target::Match(_) => row.saturating_sub(height / 2),
+            Target::Reveal(_) => {
+                let rows = self
+                    .cache
+                    .get(id)
+                    .map_or(0, |block| block.layout.row_count());
+                let with_end = (row + rows).saturating_sub(height);
+                shown.clamp(row.min(with_end), row.max(with_end))
+            }
         };
         self.scroll.set_extent(self.rows.total(), viewport);
         self.scroll.scroll_to(offset);
@@ -2002,6 +2019,39 @@ mod tests {
         harness.transcript.set_query("fresh");
         let hit = harness.transcript.find_next(&source);
         assert_eq!(hit.map(|hit| hit.index), Some(98));
+    }
+
+    #[test]
+    fn test_reveal_scrolls_only_as_far_as_the_block_needs() {
+        let source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.transcript.scroll_to_block(BlockId(10));
+        harness.draw(&source);
+        let mut reveal = |index| {
+            harness.transcript.reveal_block(BlockId(index));
+            harness.draw(&source)[0].clone()
+        };
+        assert_eq!(reveal(15), "block 10 says hello", "in view already");
+        assert_eq!(reveal(16), "block 11 says hello", "one row down");
+        assert_eq!(reveal(40), "block 35 says hello", "far down, at the bottom");
+        assert_eq!(reveal(3), "block 3 says hello", "far up, at the top");
+    }
+
+    #[test]
+    fn test_reveal_shows_a_block_taller_than_the_view_from_its_start_and_then_rests() {
+        let source = uneven(50);
+        let mut harness = Harness::new(Size::new(20, 6));
+        harness.draw(&source);
+        harness.transcript.scroll_to_block(BlockId(0));
+        harness.draw(&source);
+        harness.transcript.reveal_block(BlockId(20));
+        let rows = harness.draw(&source);
+        assert!(rows[0].starts_with("block 20 "), "{rows:?}");
+        harness.transcript.scroll().scroll_by(2);
+        let inside = harness.draw(&source);
+        harness.transcript.reveal_block(BlockId(20));
+        assert_eq!(harness.draw(&source), inside, "it fills the view");
     }
 
     /// Runs the transcript's wake-up `after` a time from `start`.

@@ -6,6 +6,7 @@
 - Add `List::row_at`, the row at a point of the screen.
 - Add `Transcript::scroll_to_block`, and `scroll_to` on the view tier, to jump to any block.
 - Add search to `Transcript`: `set_query`, `find_next`, `find_previous`, and `search` on the view tier.
+- Add `Transcript::reveal_block`, to scroll no further than a block needs to show.
 - Keep a transcript scrolling while a drag is held past its edge.
 - Add `ScreenSelection`, and `App::screen_selection`, to select and copy text off the screen.
 - Add `EventCx::last_frame`, the cells on screen while an input is handled.

@@ -106,6 +106,8 @@ The transcript scrolls with the wheel, the arrow keys, Page Up and Page Down, Ho
 
 `scroll_to_block(id)` shows a block with its first row at the top of the view, or as near the top as the end of the list allows. The next draw does the scrolling, after building the blocks around the target, so it lands exactly even on a block that was never built. Ask for a frame after calling it.
 
+`reveal_block(id)` scrolls only as far as the block needs to show, and not at all when it already does, as for a cursor that moves from block to block.
+
 ## Search
 
 `set_query(text)` marks every match in view in the theme's `Role::Accent` style, and an empty text ends the search. A query without capitals ignores case. `find_next(&source)` and `find_previous(&source)` go to the match after or before the current one, wrapping around the ends, and scroll it to the middle of the view unless it already shows:
