@@ -8,6 +8,7 @@
 - Add search to `Transcript`: `set_query`, `find_next`, `find_previous`, and `search` on the view tier.
 - Keep a transcript scrolling while a drag is held past its edge.
 - Add `Driver::push`, to queue an effect from outside a handler.
+- Fix a copied transcript selection holding the old text of a block changed off screen.
 
 ## [0.0.1] - 2026-12-22
 

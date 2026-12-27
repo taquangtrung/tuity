@@ -410,7 +410,7 @@ impl Transcript {
         let (start, end) = selection.ordered();
         let mut pieces = Vec::new();
         for index in start.index..=end.index.min(source.len().saturating_sub(1)) {
-            let text = self.block_text(source, index);
+            let text = self.current_text(source, index);
             for (line_index, line) in text.lines.iter().enumerate() {
                 let plain = line.plain();
                 if let Some(range) = selection.covered(index, line_index, &plain) {
@@ -1717,6 +1717,25 @@ mod tests {
         let text = harness.transcript.selected_text(&source).unwrap();
         assert!(text.contains("tool finished"), "{text:?}");
         assert!(!text.contains("block 2"), "{text:?}");
+    }
+
+    #[test]
+    fn test_selected_block_changed_off_screen_is_copied_as_it_is_now() {
+        let mut source = Blocks::new(40);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_to(0);
+        harness.draw(&source);
+        harness.input(&source, button(0, 1, true), 1);
+        harness.input(&source, drag(5, 4), 1);
+        harness.input(&source, button(5, 4, false), 1);
+        harness.transcript.scroll().scroll_to(30);
+        harness.draw(&source);
+        source.items[2].1 += 1;
+        source.items[2].2 = "streamed on".into();
+        harness.draw(&source);
+        let text = harness.transcript.selected_text(&source).unwrap();
+        assert!(text.contains("\nstreamed on\n"), "{text:?}");
     }
 
     #[test]
