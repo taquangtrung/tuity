@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::backend::{
-    InlineOptions, InlineScreen, InputReader, MouseMode, Screen, SessionOptions, Surface,
+    Graphics, InlineOptions, InlineScreen, InputReader, MouseMode, Screen, SessionOptions, Surface,
     TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
 };
 use crate::cell::CellBuffer;
@@ -51,6 +51,9 @@ const INPUT_POLL: Duration = Duration::from_millis(100);
 pub struct RunOptions {
     /// The shortest time between two frames.
     pub frame_interval: Duration,
+    /// How pictures are drawn on the alternate screen; an inline viewport
+    /// always draws them as cells.
+    pub graphics: Graphics,
     /// The terminal features the session turns on.
     pub session: SessionOptions,
     /// Where the app draws.
@@ -374,6 +377,7 @@ impl Default for RunOptions {
     fn default() -> Self {
         Self {
             frame_interval: DEFAULT_FRAME_INTERVAL,
+            graphics: Graphics::default(),
             session: SessionOptions::default(),
             viewport: Viewport::Fullscreen,
         }
@@ -397,6 +401,15 @@ impl RunOptions {
     #[must_use]
     pub fn with_mouse(mut self, mouse: MouseMode) -> Self {
         self.session.mouse = mouse;
+        self
+    }
+
+    /// These options with pictures drawn as `graphics` says, which
+    /// [`TerminalTraits::probe`](crate::backend::TerminalTraits::probe)
+    /// finds out; as cells by default.
+    #[must_use]
+    pub fn with_graphics(mut self, graphics: Graphics) -> Self {
+        self.graphics = graphics;
         self
     }
 }
@@ -457,7 +470,9 @@ where
         }
         Viewport::Fullscreen => run_driver(
             app,
-            Screen::new(io::stdout(), size, depth).with_hyperlinks(options.session.hyperlinks),
+            Screen::new(io::stdout(), size, depth)
+                .with_graphics(options.graphics)
+                .with_hyperlinks(options.session.hyperlinks),
             options,
             &receiver,
         ),

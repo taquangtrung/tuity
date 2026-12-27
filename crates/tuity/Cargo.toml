@@ -97,6 +97,10 @@ name = "picker"
 test = true
 
 [[example]]
+name = "pictures"
+test = true
+
+[[example]]
 name = "popup"
 test = true
 

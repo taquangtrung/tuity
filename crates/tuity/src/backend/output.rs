@@ -16,6 +16,7 @@ use crate::text::CONTROL_PLACEHOLDER;
 use crate::text::width::cluster_width;
 
 use super::error::TerminalError;
+use super::graphics::{Graphics, Painter};
 use super::osc::{hyperlink_close, hyperlink_open};
 use super::surface::Surface;
 
@@ -89,6 +90,8 @@ pub struct Screen<W: Write> {
     hyperlinks: bool,
     /// Whether the next present must repaint every cell.
     invalidated: bool,
+    /// Draws the pictures.
+    painter: Painter,
     /// Where the bytes go.
     writer: W,
 }
@@ -172,6 +175,7 @@ impl<W: Write> Screen<W> {
             front: CellBuffer::new(size),
             hyperlinks: true,
             invalidated: true,
+            painter: Painter::new(Graphics::default()),
             writer,
         }
     }
@@ -181,6 +185,13 @@ impl<W: Write> Screen<W> {
     #[must_use]
     pub fn with_hyperlinks(mut self, hyperlinks: bool) -> Self {
         self.hyperlinks = hyperlinks;
+        self
+    }
+
+    /// This screen, drawing pictures as `graphics` says; as cells by default.
+    #[must_use]
+    pub fn with_graphics(mut self, graphics: Graphics) -> Self {
+        self.painter = Painter::new(graphics);
         self
     }
 
@@ -202,11 +213,12 @@ impl<W: Write> Surface for Screen<W> {
     fn present(&mut self) -> Result<(), TerminalError> {
         let mut out = Vec::new();
         let repaint = self.invalidated;
+        let pictures = self.painter.paint(&mut self.back, &mut self.front, repaint);
         let runs: Vec<Run<'_>> = match repaint {
             true => self.back.diff(&CellBuffer::default()).collect(),
             false => self.back.diff(&self.front).collect(),
         };
-        if !runs.is_empty() || repaint {
+        if !runs.is_empty() || !pictures.is_empty() || repaint {
             out.extend_from_slice(SYNC_BEGIN);
             out.extend_from_slice(CURSOR_HIDE);
             if repaint {
@@ -214,6 +226,7 @@ impl<W: Write> Surface for Screen<W> {
             }
             let pen = Pen::new(self.hyperlinks);
             write_runs(&mut out, &runs, &self.back, self.depth, pen, write_move);
+            out.extend_from_slice(&pictures);
             write_cursor(&mut out, self.back.cursor(), write_move);
             out.extend_from_slice(SYNC_END);
         } else {
@@ -242,6 +255,13 @@ impl<W: Write> Surface for Screen<W> {
 
     fn invalidate(&mut self) {
         self.invalidated = true;
+        self.painter.forget();
+    }
+
+    /// Takes the pictures off the terminal.
+    fn leave(&mut self) -> Result<(), TerminalError> {
+        let bytes = self.painter.leave();
+        self.write_raw(bytes)
     }
 
     fn write_raw(&mut self, bytes: &[u8]) -> Result<(), TerminalError> {

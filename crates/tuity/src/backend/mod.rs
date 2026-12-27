@@ -4,6 +4,7 @@
 //! names crossterm.
 
 mod error;
+mod graphics;
 mod inline;
 mod input;
 pub(crate) mod osc;
@@ -13,6 +14,7 @@ mod session;
 mod surface;
 
 pub use error::TerminalError;
+pub use graphics::{Graphics, GraphicsProtocol};
 pub use inline::InlineScreen;
 pub use input::InputReader;
 #[cfg(feature = "event-stream")]

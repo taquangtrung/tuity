@@ -22,7 +22,7 @@ const LAYERS: [&str; 9] = [
 
 /// The modules of the bottom layer: the types every other layer draws or
 /// builds on, free of any terminal crate.
-const BASE: [&str; 6] = ["cell", "geometry", "input", "key", "style", "text"];
+const BASE: [&str; 7] = ["cell", "geometry", "image", "input", "key", "style", "text"];
 
 /// The name the base modules go by as a layer.
 const BASE_LAYER: &str = "base";

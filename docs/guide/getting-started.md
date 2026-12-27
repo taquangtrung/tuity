@@ -94,6 +94,27 @@ let theme = Theme::for_background(TerminalTraits::probe().background);
 
 A terminal that does not say counts as dark. `probe` waits at most a second, and only for the rare terminal that answers nothing at all.
 
+## Pictures
+
+An [`Image`] holds the pixels of a picture, four bytes each. Tuity reads no image files, so decode one with a crate such as `image` and hand over the bytes. Keep the image in the app: a clone shares the pixels, but a new one each frame is sent to the terminal again.
+
+A picture is always drawn as cells holding two pixels each, which any terminal shows. Give the options what the terminal said it can do, and a fullscreen app draws it in full detail instead: by the kitty protocol, or by Sixel in terminals such as xterm, iTerm2, foot, and Windows Terminal.
+
+```rust,no_run
+use tuity::backend::TerminalTraits;
+use tuity::image::Image;
+use tuity::runtime::RunOptions;
+
+let options = RunOptions::default().with_graphics(TerminalTraits::probe().graphics);
+let red = Image::from_rgba(1, 1, vec![255, 0, 0, 255])?;
+# Ok::<(), tuity::image::ImageError>(())
+```
+
+Show it with the `picture` control or the [`Picture`] widget, or anywhere in a widget with `Frame::draw_image`. Pictures scroll and are covered by popups as text is. Inline apps always draw them as cells, and Sixel draws in 216 colours. The `pictures` example shows two.
+
+[`Image`]: https://docs.rs/tuity/latest/tuity/image/struct.Image.html
+[`Picture`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Picture.html
+
 ## The guides
 
 Read them in this order, or jump to the one you need:

@@ -10,6 +10,7 @@
 use std::fmt;
 
 use crate::geometry::{Point, Rect, Size};
+use crate::image::{Image, Placement};
 use crate::style::Style;
 use crate::style::link::{LinkId, LinkTable};
 use crate::text::width::{cluster_width, clusters};
@@ -38,6 +39,8 @@ pub struct CellBuffer {
     cursor: Option<Cursor>,
     /// The URLs of the links drawn.
     links: LinkTable,
+    /// The pictures drawn.
+    placements: Vec<Placement>,
     /// The size in cells.
     size: Size,
 }
@@ -162,6 +165,7 @@ impl CellBuffer {
             cells: vec![Cell::default(); size.area()],
             cursor: None,
             links: LinkTable::new(),
+            placements: Vec::new(),
             size,
         }
     }
@@ -183,6 +187,7 @@ impl CellBuffer {
         self.cells.resize(size.area(), Cell::default());
         self.cursor = None;
         self.links.clear();
+        self.placements.clear();
     }
 
     /// Makes every cell blank, hides the cursor, and drops the links.
@@ -190,6 +195,7 @@ impl CellBuffer {
         self.cells.fill(Cell::default());
         self.cursor = None;
         self.links.clear();
+        self.placements.clear();
     }
 
     /// The cell at `point`, or `None` outside the grid.
@@ -299,6 +305,46 @@ impl CellBuffer {
     /// The URL of the hyperlink `id`, if this frame added it.
     pub fn link_url(&self, id: LinkId) -> Option<&str> {
         self.links.url(id)
+    }
+
+    /// Draws `image`, the whole of which takes `whole` cells, in `area`,
+    /// showing the part from its cell `offset` on.
+    pub fn place(&mut self, image: &Image, whole: Size, area: Rect, offset: Point) {
+        let area = area.intersection(self.area());
+        if area.is_empty() {
+            return;
+        }
+        let shown = Rect::new(offset.x, offset.y, area.width, area.height);
+        let placement = Placement {
+            area,
+            cells: image.half_blocks(whole, shown),
+            image: image.clone(),
+            offset,
+            whole,
+        };
+        self.insert_placement(placement);
+    }
+
+    /// The pictures drawn, in the order they were.
+    pub(crate) fn placements(&self) -> &[Placement] {
+        &self.placements
+    }
+
+    /// Notes `placement` and writes its cells.
+    fn insert_placement(&mut self, placement: Placement) {
+        let area = placement.area;
+        let points = (area.y..area.bottom())
+            .flat_map(|y| (area.x..area.right()).map(move |x| Point::new(x, y)));
+        for (point, cell) in points.zip(&placement.cells) {
+            self.set(point, cell.clone());
+        }
+        self.placements.push(placement);
+    }
+
+    /// Notes that the pictures of `other`, whose cells were copied here, are
+    /// drawn here too.
+    pub(crate) fn take_placements(&mut self, other: &Self) {
+        self.placements.extend_from_slice(&other.placements);
     }
 
     /// The runs of cells that differ from `previous`, in row order. A run

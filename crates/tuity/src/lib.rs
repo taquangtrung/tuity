@@ -59,7 +59,7 @@
 //! The layers, lowest first, each importing only from those below it:
 //!
 //! - the base types: [`geometry`], [`style`] (with the theme), [`key`],
-//!   [`input`], [`text`], and [`cell`];
+//!   [`input`], [`text`], [`cell`], and [`image`];
 //! - [`model`]: the state widgets are built on, a field's text, a list's
 //!   cursor, a view's scroll, fuzzy matching, eased values;
 //! - [`ui`]: the widget contract, frame, and focus;
@@ -75,6 +75,7 @@
 pub mod backend;
 pub mod cell;
 pub mod geometry;
+pub mod image;
 pub mod input;
 pub mod key;
 pub mod model;

@@ -102,7 +102,7 @@ fn strip_controls(text: &str) -> String {
 }
 
 /// `bytes` in standard base64, padded.
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let group = chunk.iter().enumerate().fold(0u32, |group, (index, byte)| {

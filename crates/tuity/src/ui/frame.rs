@@ -20,6 +20,7 @@ use std::time::Instant;
 
 use crate::cell::{Cell, CellBuffer, CellWidth, Cursor};
 use crate::geometry::{Point, Rect, Size};
+use crate::image::Image;
 use crate::style::Style;
 use crate::style::link::LinkId;
 use crate::text::width::{clusters, truncate, width};
@@ -257,6 +258,21 @@ impl<'a> Frame<'a> {
         x - area.x
     }
 
+    /// Draws `image` over the whole of `area`, stretched to it;
+    /// [`Image::fit`] gives a size that keeps its shape. It is drawn as
+    /// cells of two pixels each, and with the terminal's own graphics where
+    /// the screen was given some and nothing is drawn over it.
+    pub fn draw_image(&mut self, area: Rect, image: &Image) {
+        let visible = area.intersection(self.clip);
+        if visible.is_empty() {
+            return;
+        }
+        let offset = Point::new(visible.x - area.x, visible.y - area.y);
+        let shown = self.to_screen(visible);
+        self.mark(shown);
+        self.target().place(image, area.size(), shown, offset);
+    }
+
     /// Lays `style` over every cell of `area`.
     pub fn patch_style(&mut self, area: Rect, style: Style) {
         let area = self.to_screen(area.intersection(self.clip));
@@ -471,6 +487,7 @@ impl Overlay {
     /// its wide cell, which writes both halves; one whose wide cell was not
     /// drawn is copied as a blank, so no half is left dangling.
     fn composite(&self, base: &mut CellBuffer) {
+        base.take_placements(&self.cells);
         let size = self.cells.size();
         for y in 0..size.height {
             for x in 0..size.width {

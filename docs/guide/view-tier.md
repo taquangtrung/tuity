@@ -170,6 +170,7 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `status_line().left(segment).right(segment)` | segments dropped by priority | nothing |
 | `rule(title)` | a line across its row | nothing |
 | `progress(ratio)` | a bar with its percent, or a moving block for `None`; `.label(text)` | nothing |
+| `picture(&image)` | an image as large as fits, its shape kept | nothing |
 | `sparkline(&values)` | a series as columns, the latest at the right edge; `.most(value)` | nothing |
 | `bar_chart(&bars)` | a labelled bar per row; `.most(value)` | nothing |
 | `tree(source)` | nested items of a lent source, or a folder's files | `on_activate(item)`, `on_move(item)` |

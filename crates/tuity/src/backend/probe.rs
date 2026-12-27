@@ -1,20 +1,25 @@
 //! [`TerminalTraits`]: what the terminal says about itself when asked,
-//! before the session opens: the colour behind its text. The question ends
-//! with one every terminal answers, so a terminal that knows nothing of the
-//! rest is not waited for.
+//! before the session opens: the colour behind its text and how it draws
+//! pictures. The question ends with one every terminal answers, so a
+//! terminal that knows nothing of the rest is not waited for.
 
 use std::env;
 
+use crate::geometry::Size;
 use crate::style::Rgb;
+
+use super::graphics::{Graphics, GraphicsProtocol};
 
 // ========================================================================
 // Constants
 // ========================================================================
 
-/// Asks for the background colour (OSC 11), then for the primary device
-/// attributes (DA1), which every terminal answers, last.
+/// Asks for the background colour (OSC 11), whether a one-pixel picture
+/// could be shown by the kitty protocol, the size of a cell in pixels, then
+/// for the primary device attributes (DA1), which every terminal answers,
+/// last.
 #[cfg(unix)]
-const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
+const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c";
 
 /// How long the answers are waited for, at most. Only a terminal that does
 /// not answer DA1 takes this long; answers coming later would be read as
@@ -28,6 +33,17 @@ const READ_BYTES: usize = 256;
 
 /// What starts the answer to the background question.
 const BACKGROUND_REPLY: &str = "\x1b]11;";
+
+/// The answer of a terminal that has the kitty protocol.
+const KITTY_REPLY: &str = "\x1b_Gi=31;OK";
+
+/// What starts and ends the answer to the cell size question, the height
+/// before the width.
+const CELL_REPLY: &str = "\x1b[6;";
+const CELL_END: char = 't';
+
+/// The attribute of DA1 that says a terminal has Sixel.
+const SIXEL_ATTRIBUTE: &str = "4";
 
 /// What starts and ends the answer to DA1.
 const ATTRIBUTES_REPLY: &str = "\x1b[?";
@@ -65,6 +81,9 @@ const WHITE: Rgb = Rgb::new(255, 255, 255);
 pub struct TerminalTraits {
     /// The colour behind the terminal's text, or `None` when it did not say.
     pub background: Option<Rgb>,
+    /// How it draws pictures; pass it to
+    /// [`RunOptions::with_graphics`](crate::runtime::RunOptions::with_graphics).
+    pub graphics: Graphics,
 }
 
 // ========================================================================
@@ -95,6 +114,7 @@ impl TerminalTraits {
     fn from_answers(answers: &str) -> Self {
         Self {
             background: reply_after(answers, BACKGROUND_REPLY).and_then(parse_color),
+            graphics: Graphics::new(protocol(answers), cell_size(answers).unwrap_or_default()),
         }
     }
 }
@@ -175,6 +195,25 @@ fn is_answered(answers: &str) -> bool {
 fn attributes(answers: &str) -> Option<&str> {
     let (_, reply) = answers.split_once(ATTRIBUTES_REPLY)?;
     reply.split_once(ATTRIBUTES_END).map(|(list, _)| list)
+}
+
+/// The best way of drawing pictures `answers` tell of.
+fn protocol(answers: &str) -> GraphicsProtocol {
+    let has_sixel = attributes(answers)
+        .is_some_and(|list| list.split(';').skip(1).any(|name| name == SIXEL_ATTRIBUTE));
+    match (answers.contains(KITTY_REPLY), has_sixel) {
+        (true, _) => GraphicsProtocol::Kitty,
+        (false, true) => GraphicsProtocol::Sixel,
+        (false, false) => GraphicsProtocol::HalfBlocks,
+    }
+}
+
+/// The size of a cell in pixels, if `answers` tell.
+fn cell_size(answers: &str) -> Option<Size> {
+    let (_, reply) = answers.split_once(CELL_REPLY)?;
+    let (size, _) = reply.split_once(CELL_END)?;
+    let (height, width) = size.split_once(';')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
 }
 
 /// What follows `start` in `answers`, up to the end of that answer.
@@ -265,6 +304,25 @@ mod tests {
         assert!(is_answered(LIGHT_ANSWER));
         let (before, _) = LIGHT_ANSWER.split_at(LIGHT_ANSWER.len() - 1);
         assert!(!is_answered(before));
+    }
+
+    #[test]
+    fn test_pictures_are_drawn_the_best_way_the_terminal_has() {
+        let drawn = |answers| TerminalTraits::from_answers(answers).graphics;
+        let kitty = drawn("\x1b_Gi=31;OK\x1b\\\x1b[6;34;17t\x1b[?62;4c");
+        let expected = Graphics::new(GraphicsProtocol::Kitty, Size::new(17, 34));
+        assert_eq!(kitty, expected);
+        assert_eq!(drawn(LIGHT_ANSWER).protocol, GraphicsProtocol::Sixel);
+        for without in [
+            "\x1b[?4c",
+            "\x1b[?62;14;42c",
+            "\x1b_Gi=31;ENOTSUP\x1b\\\x1b[?6c",
+        ] {
+            let protocol = drawn(without).protocol;
+            assert_eq!(protocol, GraphicsProtocol::HalfBlocks, "{without:?}");
+        }
+        let odd = drawn("\x1b[6;0;0t\x1b[?62;4c");
+        assert_ne!(odd.cell.area(), 0, "a cell always has a size");
     }
 
     #[test]
