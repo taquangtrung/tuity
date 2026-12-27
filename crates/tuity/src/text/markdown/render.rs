@@ -90,8 +90,14 @@ const QUOTE_PART: &str = "markdown.quote";
 /// The role of list and task markers.
 const MARKER_ROLE: Role = Role::Accent;
 
-/// The role of quote bars, thematic breaks, and table rules.
+/// The role of quote bars, code frames, thematic breaks, and table rules.
 const RULE_ROLE: Role = Role::Border;
+
+/// The custom role a theme sets code frames apart from other rules with.
+const FRAME_PART: &str = "markdown.code_frame";
+
+/// The custom role a theme sets quote bars apart from other rules with.
+const QUOTE_BAR_PART: &str = "markdown.quote_bar";
 
 /// The role of a link's address, shown after its text.
 const ADDRESS_ROLE: Role = Role::Dim;
@@ -101,6 +107,9 @@ const MAIL_SCHEME: &str = "mailto:";
 
 /// The role of HTML, shown as written.
 const HTML_ROLE: Role = Role::Dim;
+
+/// The custom role a theme sets HTML apart from other dim text with.
+const HTML_PART: &str = "markdown.html";
 
 /// The role of the language label above a fenced code block.
 const LABEL_ROLE: Role = Role::Dim;
@@ -180,10 +189,12 @@ struct OpenLink {
 
 /// A block that puts a prefix before every row inside it.
 enum Container {
-    /// A block quote or framed code, a bar before every row.
-    Bar,
+    /// Framed code, a bar before every row.
+    Frame,
     /// A list item, its marker shown once and then its indent.
     Item(Item),
+    /// A block quote, a bar before every row.
+    Quote,
 }
 
 /// An open list item.
@@ -297,7 +308,7 @@ impl<'t> Renderer<'t> {
                 self.push_span(&code, style);
             }
             Event::Html(html) | Event::InlineHtml(html) => {
-                let style = self.style().patch(self.theme.style(HTML_ROLE));
+                let style = self.style().patch(self.part_style(HTML_PART, HTML_ROLE));
                 self.push_span(&html, style);
             }
             Event::FootnoteReference(label) => {
@@ -339,7 +350,7 @@ impl<'t> Renderer<'t> {
             }
             Tag::BlockQuote(_) => {
                 self.flush_inline();
-                self.containers.push(Container::Bar);
+                self.containers.push(Container::Quote);
                 let quoted = self.theme.custom_style(QUOTE_PART);
                 self.styles.push(quoted.unwrap_or_default());
             }
@@ -538,7 +549,7 @@ impl<'t> Renderer<'t> {
         let language = self.code_language.take();
         let label = language.as_deref().or(self.options.code_label.as_deref());
         self.emit_frame_rule(FRAME_TOP, label);
-        self.containers.push(Container::Bar);
+        self.containers.push(Container::Frame);
         for line in lines {
             let under = band.patch(line.style);
             let styled = |spans: Vec<Span>| -> Vec<Span> {
@@ -564,7 +575,7 @@ impl<'t> Renderer<'t> {
     /// width the prefixes leave, with `label` in it when one fits.
     fn emit_frame_rule(&mut self, corner: char, label: Option<&str>) {
         let room = usize::from(self.content_width());
-        let rule = self.theme.style(RULE_ROLE);
+        let rule = self.part_style(FRAME_PART, RULE_ROLE);
         let run = |cells: usize| RULE.to_string().repeat(cells);
         let label = truncate(
             label.unwrap_or_default(),
@@ -822,7 +833,7 @@ impl<'t> Renderer<'t> {
         let after_bar = self
             .containers
             .iter()
-            .rposition(|container| matches!(container, Container::Bar))
+            .rposition(|container| matches!(container, Container::Frame | Container::Quote))
             .map_or(0, |bar| bar + 1);
         let mut copied_from = prefix.len();
         for (index, container) in self.containers.iter_mut().enumerate() {
@@ -840,13 +851,13 @@ impl<'t> Renderer<'t> {
     /// The prefixes of the outermost `depth` containers for a row that
     /// takes no marker.
     fn prefix(&self, depth: usize) -> Vec<Span> {
-        let bar = self.theme.style(RULE_ROLE);
         let containers = &self.containers[..depth.min(self.containers.len())];
         containers
             .iter()
             .map(|container| match container {
                 Container::Item(item) => Span::raw(" ".repeat(item.indent)),
-                Container::Bar => Span::styled(BAR, bar),
+                Container::Frame => Span::styled(BAR, self.part_style(FRAME_PART, RULE_ROLE)),
+                Container::Quote => Span::styled(BAR, self.part_style(QUOTE_BAR_PART, RULE_ROLE)),
             })
             .collect()
     }
@@ -891,7 +902,8 @@ impl<'t> Renderer<'t> {
 /// markers in [`Role::Accent`], quote bars and rules in [`Role::Border`],
 /// and links as linked spans. A theme restyles a part alone with a custom
 /// role: `markdown.heading.1` to `markdown.heading.6`,
-/// `markdown.inline_code`, and `markdown.quote`.
+/// `markdown.inline_code`, `markdown.quote`, `markdown.quote_bar`,
+/// `markdown.code_frame`, and `markdown.html`.
 ///
 /// Each paragraph, heading, list item, and line of code stays one line, so
 /// the transcript wraps it and a copied selection joins it back. Indents,
@@ -1119,6 +1131,28 @@ mod tests {
         assert_eq!(style("block"), Some(theme.style(CODE_ROLE)));
         assert_eq!(style("said"), Some(color(3)));
         assert_eq!(style("after"), Some(Style::new()));
+    }
+
+    #[test]
+    fn test_custom_roles_tell_frames_bars_and_html_from_other_rules() {
+        let color = |index| Style::new().fg(Color::Indexed(index));
+        let theme = Theme::dark()
+            .with_style(Role::Custom("markdown.code_frame"), color(1))
+            .with_style(Role::Custom("markdown.quote_bar"), color(2))
+            .with_style(Role::Custom("markdown.html"), color(3));
+        let options = MarkdownOptions::default().with_framed_code();
+        let source = "> ```\n> x\n> ```\n\n<br>\n\n---";
+        let text = render_markdown_with(source, 9, &theme, &options);
+        let colors = |line: usize| {
+            let line = &text.lines[line];
+            let spans = line.prefix_spans(true).iter().chain(&line.spans);
+            spans.map(|span| span.style.fg).collect::<Vec<_>>()
+        };
+        let of = |index| color(index).fg;
+        assert_eq!(colors(0), [of(2), of(1)], "the bar, then the frame's top");
+        assert_eq!(colors(1)[..2], [of(2), of(1)], "both bars");
+        assert_eq!(colors(4), [of(3)]);
+        assert_eq!(colors(6), [theme.style(RULE_ROLE).fg]);
     }
 
     #[test]

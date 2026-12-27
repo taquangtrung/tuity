@@ -67,6 +67,9 @@ A theme can style some parts on their own with a custom role. Unset, each part k
 | Headings, by level | `markdown.heading.1` to `markdown.heading.6` |
 | Inline code        | `markdown.inline_code`                       |
 | Quoted text        | `markdown.quote`                             |
+| Quote bars         | `markdown.quote_bar`                         |
+| Code frames        | `markdown.code_frame`                        |
+| HTML               | `markdown.html`                              |
 
 ```rust
 use tuity::style::{Attributes, Role, Style, Theme};
