@@ -14,6 +14,7 @@
 //! A click on a linked span is reported as any click is; the app asks
 //! [`Transcript::link_at`] for its URL and opens it if it wants to.
 
+mod blocks;
 #[cfg(feature = "markdown")]
 mod markdown_log;
 mod rows;
@@ -21,8 +22,6 @@ mod search;
 mod selection;
 mod source;
 
-use std::collections::HashMap;
-use std::mem;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -31,11 +30,11 @@ use crate::key::{Key, KeyCode, Keymap, Mods, Resolution};
 use crate::model::ScrollState;
 use crate::style::{Role, Theme};
 use crate::text::width::width;
-use crate::text::{BlockId, LayoutCache, LineOffset, RowCol, Text, is_word_char};
+use crate::text::{BlockId, LineOffset, RowCol, is_word_char};
 
+use self::blocks::KnownBlocks;
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
-use self::rows::RowIndex;
 use self::search::{Query, SearchDirection};
 pub use self::selection::{Granularity, Selection, TextPosition};
 use self::source::Tail;
@@ -52,20 +51,11 @@ use crate::ui::{Effect, EventCx, Frame, Lent, Response, Widget, WidgetId};
 /// The time between two rows scrolled while a drag is held past an edge.
 const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(40);
 
-/// The rows a block never built is assumed to take before any block was.
-const FIRST_ESTIMATE: usize = 1;
-
 /// The rows one wheel notch scrolls.
 const WHEEL_ROWS: isize = 3;
 
 /// The passes the layout makes at most to settle corrected heights.
 const MAX_LAYOUT_PASSES: usize = 3;
-
-/// The known blocks each sync checks for replacement in turn, besides the
-/// last and the ends of the selection: a block replaced off screen is found,
-/// and its cached layout dropped, within the transcript's length over this
-/// many frames, at a constant cost per frame.
-const SWEEP_BLOCKS: usize = 8;
 
 /// The keymap a transcript without one of its own uses.
 static DEFAULT_KEYMAP: LazyLock<Keymap<ScrollAction>> = LazyLock::new(Transcript::default_keymap);
@@ -81,8 +71,8 @@ pub struct Transcript {
     area: Rect,
     /// The scrolling of a drag held past an edge, while one is.
     autoscroll: Option<Autoscroll>,
-    /// The wrapped blocks.
-    cache: LayoutCache,
+    /// The blocks as last seen, built, and measured.
+    blocks: KnownBlocks,
     /// The leading blocks committed to scrollback, no longer shown.
     committed: usize,
     /// The rows at the bottom of the view the app draws over.
@@ -95,40 +85,25 @@ pub struct Transcript {
     found: Option<TextPosition>,
     /// Its widget id.
     id: WidgetId,
-    /// Each block's id as last seen, by index.
-    ids: Vec<BlockId>,
     /// The app's keymap, or [`Transcript::default_keymap`], and the
     /// sequence begun on it.
     keys: Bindings<ScrollAction>,
-    /// The width each block's height was measured at, by index.
-    measured: Vec<Option<u16>>,
-    /// The sum and count of heights measured at this width, without their
-    /// gaps, for estimates.
-    measured_stats: (usize, usize),
     /// The ends of the press a selection started from.
     press: Option<(TextPosition, TextPosition)>,
     /// The screen row of that press.
     press_row: u16,
     /// What is searched for.
     query: Option<Query>,
-    /// Each block's rows, gap included.
-    rows: RowIndex,
     /// The scroll position.
     scroll: ScrollState,
     /// Whether the left button is held after a press inside it.
     selecting: bool,
     /// The selection.
     selection: Option<Selection>,
-    /// The known block the next sync's sweep for replacements starts at.
-    sweep: usize,
     /// What the next draw scrolls to.
     target: Option<Target>,
-    /// The theme it was last drawn with.
-    theme: Theme,
     /// The rows drawn last frame, top first.
     visible: Vec<VisibleRow>,
-    /// The width blocks are wrapped to.
-    width: u16,
 }
 
 /// Where a cell of the transcript falls in its text.
@@ -251,29 +226,22 @@ impl Transcript {
         Self {
             area: Rect::default(),
             autoscroll: None,
-            cache: LayoutCache::new(),
+            blocks: KnownBlocks::new(),
             committed: 0,
             covered: 0,
             focused: false,
             followed: None,
             found: None,
             id,
-            ids: Vec::new(),
             keys: Bindings::new(),
-            measured: Vec::new(),
-            measured_stats: (0, 0),
             press: None,
             press_row: 0,
             query: None,
-            rows: RowIndex::default(),
             scroll: ScrollState::new(),
             selecting: false,
             selection: None,
-            sweep: 0,
             target: None,
-            theme: Theme::dark(),
             visible: Vec::new(),
-            width: 0,
         }
     }
 
@@ -386,14 +354,14 @@ impl Transcript {
     /// The rows of the blocks it shows, gaps included, as of the last
     /// draw: on a screen with scrollback, exactly the rows still live.
     pub fn content_rows(&self) -> usize {
-        self.rows.total()
+        self.blocks.rows().total()
     }
 
     /// The block and text position drawn at `point` last frame.
     pub fn hit_test(&self, point: Point) -> Option<BlockHit> {
         let position = self.position_at(point)?;
         Some(BlockHit {
-            block: *self.ids.get(position.index)?,
+            block: self.blocks.id(position.index)?,
             index: self.committed + position.index,
             offset: position.offset,
             on_text: self.is_text_at(point),
@@ -406,7 +374,7 @@ impl Transcript {
             .visible
             .get(usize::from(point.y.saturating_sub(self.area.y)))
             .and_then(|visible| {
-                let block = self.cache.get(*self.ids.get(visible.index)?)?;
+                let block = self.blocks.built_at(visible.index)?;
                 block.layout.rows().get(visible.row?)
             });
         row.is_some_and(|row| {
@@ -422,7 +390,7 @@ impl Transcript {
         if !hit.on_text {
             return None;
         }
-        let block = self.cache.get(hit.block)?;
+        let block = self.blocks.built(hit.block)?;
         let line = block.text.lines.get(hit.offset.line)?;
         let mut end = 0;
         for span in &line.spans {
@@ -454,7 +422,7 @@ impl Transcript {
         let (start, end) = selection.ordered();
         let mut pieces = Vec::new();
         for index in start.index..=end.index.min(source.len().saturating_sub(1)) {
-            let text = self.current_text(source, index);
+            let text = self.blocks.current_text(source, index);
             let lines = text.lines.iter().enumerate();
             for (line_index, line) in lines.filter(|(_, line)| !line.is_decoration) {
                 let plain = line.plain();
@@ -486,7 +454,7 @@ impl Transcript {
         viewport: Size,
         theme: &Theme,
     ) {
-        self.set_theme(theme);
+        self.blocks.set_theme(theme);
         let source = &self.tail(source);
         self.fit(source, viewport);
         let wanted = rows.saturating_add(usize::from(viewport.height));
@@ -494,9 +462,10 @@ impl Transcript {
         let mut index = source.len();
         while index > 0 && filled < wanted {
             index -= 1;
-            filled += self.measure_block(source, index, theme);
+            filled += self.measure_block(source, index);
         }
-        self.scroll.set_extent(self.rows.total(), viewport.height);
+        self.scroll
+            .set_extent(self.blocks.rows().total(), viewport.height);
         self.scroll.to_bottom();
         self.scroll
             .scroll_by(-isize::try_from(rows).unwrap_or(isize::MAX));
@@ -506,216 +475,92 @@ impl Transcript {
     // Layout
     // --------------------------------------------------------------------
 
-    /// Brings the known blocks in line with `source`: new blocks get an
-    /// estimated height, and a removed or replaced block drops its cache.
-    /// Only the last known block, the ends of the selection and press, and
-    /// [`SWEEP_BLOCKS`] more in turn are checked for replacement here, so an
-    /// idle frame stays O(1) in the transcript's length; any other block is
-    /// checked when it is built or its turn in the sweep comes.
+    /// Brings the known blocks in line with `source`, checking those the
+    /// selection and a press in progress hold.
     fn sync(&mut self, source: &impl TranscriptSource) {
-        let len = source.len();
-        let known = len.min(self.ids.len());
-        let start = self.sweep;
-        let swept = (0..SWEEP_BLOCKS.min(known)).map(|step| (start + step) % known);
-        self.sweep = (start + SWEEP_BLOCKS).checked_rem(known).unwrap_or(0);
         let selected = self
             .selection
             .iter()
             .flat_map(|selection| [selection.anchor, selection.head]);
         let pressed = self.press.iter().flat_map(|(start, end)| [*start, *end]);
-        let replaced = len < self.ids.len()
-            || selected
-                .chain(pressed)
-                .map(|position| position.index)
-                .chain(known.checked_sub(1))
-                .chain(swept)
-                .any(|index| self.is_replaced(source, index));
-        if replaced {
+        let held = selected.chain(pressed).map(|position| position.index);
+        if !self.blocks.extend(source, held) {
             self.resync(source);
-            return;
-        }
-        for index in self.ids.len()..len {
-            self.ids.push(source.id(index));
-            self.measured.push(None);
-            self.rows
-                .push(self.estimate() + usize::from(source.gap(index)));
         }
     }
 
-    /// Whether block `index` of `source` is no longer the block known
-    /// there; an index past either end is not.
-    fn is_replaced(&self, source: &impl TranscriptSource, index: usize) -> bool {
-        index < source.len()
-            && self
-                .ids
-                .get(index)
-                .is_some_and(|id| *id != source.id(index))
-    }
-
-    /// Rebuilds the known blocks from `source`, keeping the heights of
-    /// blocks that remain, and drops the cache of blocks that went. The
-    /// selection and a press in progress follow their blocks to their new
+    /// Reads the blocks of `source` afresh. The match the search is at, the
+    /// selection, and a press in progress follow their blocks to their new
     /// indices, and go only when a block they hold went.
     fn resync(&mut self, source: &impl TranscriptSource) {
-        let known: HashMap<BlockId, (usize, Option<u16>)> = self
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| (*id, (self.rows.get(index), self.measured[index])))
-            .collect();
-        let estimate = self.estimate();
-        let old_ids = mem::take(&mut self.ids);
-        self.ids = (0..source.len()).map(|index| source.id(index)).collect();
-        let (heights, measured): (Vec<usize>, Vec<Option<u16>>) = self
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| {
-                known
-                    .get(id)
-                    .copied()
-                    .unwrap_or((estimate + usize::from(source.gap(index)), None))
-            })
-            .unzip();
-        self.rows = RowIndex::from_values(heights);
-        self.measured = measured;
-        let live: HashMap<BlockId, usize> = self
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| (*id, index))
-            .collect();
-        self.cache.retain(|id| live.contains_key(&id));
-        let moved = |position: TextPosition| {
-            let id = old_ids.get(position.index)?;
-            let index = *live.get(id)?;
-            Some(TextPosition { index, ..position })
-        };
-        self.found = self.found.and_then(moved);
+        let moved = self.blocks.resync(source);
+        self.found = self.found.and_then(|found| moved.follow(found));
         self.selection = self.selection.and_then(|selection| {
             Some(Selection {
-                anchor: moved(selection.anchor)?,
-                head: moved(selection.head)?,
+                anchor: moved.follow(selection.anchor)?,
+                head: moved.follow(selection.head)?,
                 ..selection
             })
         });
         self.press = self
             .press
-            .and_then(|(start, end)| Some((moved(start)?, moved(end)?)));
+            .and_then(|(start, end)| Some((moved.follow(start)?, moved.follow(end)?)));
+    }
+
+    /// Builds and measures block `index`, and returns its rows. A block
+    /// found replaced in place resyncs the known blocks first, so hit tests
+    /// and selections never resolve against the block it replaced.
+    fn measure_block(&mut self, source: &impl TranscriptSource, index: usize) -> usize {
+        if self.blocks.is_replaced(source, index) {
+            self.resync(source);
+        }
+        self.blocks.measure(source, index)
     }
 
     /// Brings the known blocks in line with `source` at `viewport`'s width;
     /// a new width re-estimates every height and keeps the top block in view.
     fn fit(&mut self, source: &impl TranscriptSource, viewport: Size) {
-        if viewport.width != self.width {
-            let anchor = self.rows.find(self.scroll.offset());
-            self.rewidth(viewport.width);
+        if viewport.width != self.blocks.width() {
+            let anchor = self.blocks.rows().find(self.scroll.offset());
+            self.blocks.set_width(viewport.width);
             self.sync(source);
             if let Some((index, _)) = anchor.filter(|_| !self.scroll.is_stuck_to_bottom()) {
-                let offset = self.rows.prefix(index);
+                let offset = self.blocks.rows().prefix(index);
                 self.scroll
-                    .relayout(self.rows.total(), viewport.height, |_| offset);
+                    .relayout(self.blocks.rows().total(), viewport.height, |_| offset);
             }
         }
         self.sync(source);
     }
 
-    /// Builds blocks with `theme` from now on; a theme other than the last
-    /// one drops every cached block, since each was built with the old one.
-    fn set_theme(&mut self, theme: &Theme) {
-        if self.theme != *theme {
-            self.cache.retain(|_| false);
-            self.theme.clone_from(theme);
-        }
-    }
-
-    /// Re-estimates every height for a new `width`, scaled from the old.
-    fn rewidth(&mut self, width: u16) {
-        let old = usize::from(self.width.max(1));
-        let new = usize::from(width.max(1));
-        let scaled = |rows: usize| (rows * old).div_ceil(new).max(1);
-        let heights: Vec<usize> = (0..self.rows.len())
-            .map(|index| scaled(self.rows.get(index)))
-            .collect();
-        // The old average stands in as one block's height until enough are
-        // measured at the new width.
-        if self.measured_stats.1 > 0 {
-            self.measured_stats = (scaled(self.estimate()), 1);
-        }
-        self.rows = RowIndex::from_values(heights);
-        self.measured
-            .iter_mut()
-            .for_each(|measured| *measured = None);
-        self.width = width;
-    }
-
-    /// The rows a block never built is assumed to take, without its gap.
-    fn estimate(&self) -> usize {
-        let (sum, count) = self.measured_stats;
-        match count {
-            0 => FIRST_ESTIMATE,
-            count => (sum / count).max(1),
-        }
-    }
-
-    /// Builds block `index` at the current width if its version or the
-    /// width changed, corrects its height, and returns its rows. A block
-    /// found replaced in place resyncs the known blocks first, so hit tests
-    /// and selections never resolve against the block it replaced.
-    fn measure_block(
-        &mut self,
-        source: &impl TranscriptSource,
-        index: usize,
-        theme: &Theme,
-    ) -> usize {
-        if self.is_replaced(source, index) {
-            self.resync(source);
-        }
-        let width = self.width;
-        let block =
-            self.cache
-                .get_or_build(source.id(index), source.version(index), width, |width| {
-                    source.build(index, width, theme)
-                });
-        let content_rows = block.layout.row_count();
-        let rows = content_rows + usize::from(source.gap(index));
-        if self.measured[index] != Some(width) {
-            self.measured[index] = Some(width);
-            self.measured_stats.0 += content_rows;
-            self.measured_stats.1 += 1;
-        }
-        self.rows.set(index, rows);
-        rows
-    }
-
     /// Lays the viewport out: builds the blocks that will show and sets the
     /// scroll offset, keeping the top block in view when not at the bottom.
-    fn layout(&mut self, source: &impl TranscriptSource, viewport: u16, theme: &Theme) {
+    fn layout(&mut self, source: &impl TranscriptSource, viewport: u16) {
         let anchor = match self.scroll.is_stuck_to_bottom() {
             true => None,
-            false => self.rows.find(self.scroll.offset()),
+            false => self.blocks.rows().find(self.scroll.offset()),
         };
         let len = source.len();
         for _ in 0..MAX_LAYOUT_PASSES {
-            let before = self.rows.total();
+            let before = self.blocks.rows().total();
             match anchor {
                 None => {
                     let mut filled = 0;
                     let mut index = len;
                     while index > 0 && filled < usize::from(viewport) {
                         index -= 1;
-                        filled += self.measure_block(source, index, theme);
+                        filled += self.measure_block(source, index);
                     }
-                    self.scroll.set_extent(self.rows.total(), viewport);
+                    self.scroll.set_extent(self.blocks.rows().total(), viewport);
                 }
                 Some((index, row)) => {
-                    let rows = self.measure_block(source, index, theme);
-                    let offset = self.rows.prefix(index) + row.min(rows.saturating_sub(1));
-                    self.scroll.set_extent(self.rows.total(), viewport);
+                    let rows = self.measure_block(source, index);
+                    let offset = self.blocks.rows().prefix(index) + row.min(rows.saturating_sub(1));
+                    self.scroll.set_extent(self.blocks.rows().total(), viewport);
                     self.scroll.scroll_to(offset);
                 }
             }
-            if self.rows.total() == before {
+            if self.blocks.rows().total() == before {
                 break;
             }
         }
@@ -723,35 +568,29 @@ impl Transcript {
 
     /// Scrolls a view of `viewport` rows to `target`, building the blocks
     /// around it so no estimate skews where it lands.
-    fn settle(
-        &mut self,
-        source: &impl TranscriptSource,
-        target: Target,
-        viewport: u16,
-        theme: &Theme,
-    ) {
+    fn settle(&mut self, source: &impl TranscriptSource, target: Target, viewport: u16) {
         self.resync(source);
         let (id, offset) = match target {
             Target::Block(id) | Target::Reveal(id) => (id, None),
             Target::Match(hit) => (hit.block, Some(hit.offset)),
         };
-        let Some(index) = self.ids.iter().position(|known| *known == id) else {
+        let Some(index) = self.blocks.index_of(id) else {
             return;
         };
-        self.layout(source, viewport, theme);
-        let top = self.rows.find(self.scroll.offset());
+        self.layout(source, viewport);
+        let top = self.blocks.rows().find(self.scroll.offset());
         let height = usize::from(viewport);
-        self.measure_block(source, index, theme);
-        self.measure_run(source, index + 1..source.len(), height, theme);
-        self.measure_run(source, (0..index).rev(), height, theme);
+        self.measure_block(source, index);
+        self.measure_run(source, index + 1..source.len(), height);
+        self.measure_run(source, (0..index).rev(), height);
         let row_in_block = offset
             .and_then(|at| {
-                let block = self.cache.get(id)?;
+                let block = self.blocks.built(id)?;
                 block.layout.position_of(&block.text, at.line, at.offset)
             })
             .map_or(0, |position| position.row);
-        let row = self.rows.prefix(index) + row_in_block;
-        let shown = top.map_or(0, |(index, row)| self.rows.prefix(index) + row);
+        let row = self.blocks.rows().prefix(index) + row_in_block;
+        let shown = top.map_or(0, |(index, row)| self.blocks.rows().prefix(index) + row);
         let clear = height.saturating_sub(usize::from(self.covered)).max(1);
         let offset = match target {
             Target::Block(_) => row,
@@ -759,15 +598,15 @@ impl Transcript {
             Target::Match(_) => row.saturating_sub(clear / 2),
             Target::Reveal(_) => {
                 let rows = self
-                    .cache
-                    .get(id)
+                    .blocks
+                    .built(id)
                     .map_or(0, |block| block.layout.row_count());
                 // The least that shows its end, but never past its start.
                 let with_end = (row + rows).saturating_sub(clear).min(row);
                 shown.clamp(with_end, row)
             }
         };
-        self.scroll.set_extent(self.rows.total(), viewport);
+        self.scroll.set_extent(self.blocks.rows().total(), viewport);
         self.scroll.scroll_to(offset);
     }
 
@@ -777,14 +616,13 @@ impl Transcript {
         source: &impl TranscriptSource,
         indices: impl Iterator<Item = usize>,
         rows: usize,
-        theme: &Theme,
     ) {
         let mut filled = 0;
         for index in indices {
             if filled >= rows {
                 return;
             }
-            filled += self.measure_block(source, index, theme);
+            filled += self.measure_block(source, index);
         }
     }
 
@@ -800,7 +638,7 @@ impl Transcript {
         direction: SearchDirection,
     ) -> Option<BlockHit> {
         let query = self.query.clone()?;
-        if self.width == 0 || source.is_empty() {
+        if self.blocks.width() == 0 || source.is_empty() {
             return None;
         }
         self.resync(source);
@@ -813,7 +651,7 @@ impl Transcript {
                 SearchDirection::Backward => (from.index + len - distance) % len,
                 SearchDirection::Forward => (from.index + distance) % len,
             };
-            let text = self.current_text(source, index);
+            let text = self.blocks.current_text(source, index);
             let mut starts = text.lines.iter().enumerate().flat_map(|(line, content)| {
                 let matches = query.matches_in(&content.plain());
                 matches.into_iter().map(move |range| LineOffset {
@@ -832,7 +670,7 @@ impl Transcript {
             offset.map(|offset| TextPosition { index, offset })
         })?;
         let hit = BlockHit {
-            block: self.ids[position.index],
+            block: self.blocks.id(position.index)?,
             index: self.committed + position.index,
             offset: position.offset,
             on_text: true,
@@ -874,7 +712,7 @@ impl Transcript {
             return fallback;
         };
         let drawn = edge.row.and_then(|row| {
-            let block = self.cache.get(self.ids[edge.index])?;
+            let block = self.blocks.built_at(edge.index)?;
             block.layout.rows().get(row)
         });
         let offset = drawn.map_or(end, |row| LineOffset {
@@ -887,16 +725,6 @@ impl Transcript {
         TextPosition {
             index: edge.index,
             offset,
-        }
-    }
-
-    /// Block `index`'s text as the source has it now, unlike
-    /// [`Transcript::block_text`], which may be an older version's.
-    fn current_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
-        let (id, version) = (source.id(index), source.version(index));
-        match self.cache.get_current(id, version, self.width) {
-            Some(block) => block.text.clone(),
-            None => source.build(index, self.width, &self.theme),
         }
     }
 
@@ -914,30 +742,30 @@ impl Transcript {
         area: Rect,
         theme: &Theme,
     ) {
-        self.set_theme(theme);
+        self.blocks.set_theme(theme);
         self.area = area;
         frame.focus().register(self.id, area);
         if frame.has_scrollback() {
-            self.commit_finished(source, frame, area.width, theme);
+            self.commit_finished(source, frame, area.width);
         }
         let source = &self.tail(source);
         self.fit(source, area.size());
         if frame.has_scrollback() {
             for index in 0..source.len() {
-                self.measure_block(source, index, theme);
+                self.measure_block(source, index);
             }
         }
         if let Some(target) = self.target.take() {
-            self.settle(source, target, area.height, theme);
+            self.settle(source, target, area.height);
         }
-        self.layout(source, area.height, theme);
+        self.layout(source, area.height);
         self.visible.clear();
-        let Some((mut index, mut row)) = self.rows.find(self.scroll.offset()) else {
+        let Some((mut index, mut row)) = self.blocks.rows().find(self.scroll.offset()) else {
             return;
         };
         let mut y = area.y;
         while y < area.bottom() && index < source.len() {
-            let rows = self.measure_block(source, index, theme);
+            let rows = self.measure_block(source, index);
             while row < rows && y < area.bottom() {
                 self.draw_row(
                     source,
@@ -952,7 +780,8 @@ impl Transcript {
             index += 1;
             row = 0;
         }
-        self.scroll.set_extent(self.rows.total(), area.height);
+        self.scroll
+            .set_extent(self.blocks.rows().total(), area.height);
     }
 
     /// Commits the leading final blocks of `source` not yet committed to
@@ -962,15 +791,10 @@ impl Transcript {
         source: &impl TranscriptSource,
         frame: &mut Frame<'_>,
         width: u16,
-        theme: &Theme,
     ) {
         while self.committed < source.len() && source.is_final(self.committed) {
             let index = self.committed;
-            let block =
-                self.cache
-                    .get_or_build(source.id(index), source.version(index), width, |width| {
-                        source.build(index, width, theme)
-                    });
+            let block = self.blocks.build(source, index, width);
             frame.commit(block, source.gap(index));
             self.committed += 1;
         }
@@ -993,7 +817,7 @@ impl Transcript {
         index: usize,
         row: usize,
     ) {
-        let Some(block) = self.cache.get(source.id(index)) else {
+        let Some(block) = self.blocks.built(source.id(index)) else {
             return;
         };
         let layout_rows = block.layout.row_count();
@@ -1040,7 +864,7 @@ impl Transcript {
             let x = area.x.saturating_add(layout_row.prefix + start_col);
             frame.patch_style(
                 Rect::new(x, area.y, end_col - start_col, 1),
-                self.theme.style(role),
+                self.blocks.theme().style(role),
             );
         }
     }
@@ -1277,7 +1101,7 @@ impl Transcript {
             return None;
         }
         let visible = self.visible.get(usize::from(point.y - self.area.y))?;
-        let block = self.cache.get(*self.ids.get(visible.index)?)?;
+        let block = self.blocks.built_at(visible.index)?;
         let offset = match visible.row {
             Some(row) => block.layout.offset_at(
                 &block.text,
@@ -1317,7 +1141,7 @@ impl Transcript {
                 offset,
             },
         };
-        let text = self.block_text(source, position.index);
+        let text = self.blocks.drawn_text(source, position.index);
         let plain = text
             .lines
             .get(position.offset.line)
@@ -1330,19 +1154,6 @@ impl Transcript {
                 let (start, end) = word_bounds(&plain, position.offset.offset);
                 (at(start), at(end))
             }
-        }
-    }
-
-    /// Block `index`'s text, from the cache or built afresh. The cache is
-    /// read by the source's id, so a block replaced off screen since the
-    /// last sync is never read as the block it replaced.
-    fn block_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
-        let cached = (index < source.len())
-            .then(|| self.cache.get(source.id(index)))
-            .flatten();
-        match cached {
-            Some(block) => block.text.clone(),
-            None => source.build(index, self.width, &self.theme),
         }
     }
 }
@@ -1395,8 +1206,9 @@ mod tests {
 
     use crate::cell::CellBuffer;
     use crate::style::{Color, Style};
-    use crate::text::{Line, Prefix, Span, Version};
+    use crate::text::{Line, Prefix, Span, Text, Version};
 
+    use super::blocks::SWEEP_BLOCKS;
     use super::*;
     use crate::input::{ButtonInput, PointerMove, WheelInput};
     use crate::ui::{EventState, FocusTree, Overlay};
@@ -1729,10 +1541,10 @@ mod tests {
         let mut source = Blocks::new(5);
         let mut harness = Harness::new(Size::new(30, 10));
         harness.draw(&source);
-        assert!(harness.transcript.cache.get(BlockId(2)).is_some());
+        assert!(harness.transcript.blocks.built(BlockId(2)).is_some());
         source.items.remove(2);
         let rows = harness.draw(&source);
-        assert!(harness.transcript.cache.get(BlockId(2)).is_none());
+        assert!(harness.transcript.blocks.built(BlockId(2)).is_none());
         assert!(!rows.iter().any(|row| row.contains("block 2")));
     }
 
@@ -1743,16 +1555,16 @@ mod tests {
         harness.draw(&source);
         harness.transcript.scroll().scroll_to(0);
         harness.draw(&source);
-        assert!(harness.transcript.cache.get(BlockId(2)).is_some());
+        assert!(harness.transcript.blocks.built(BlockId(2)).is_some());
         harness.transcript.scroll().scroll_to(30);
         harness.draw(&source);
         source.items[2] = (99, 0, String::from("tool finished"));
         for _ in 0..source.len().div_ceil(SWEEP_BLOCKS) {
             harness.draw(&source);
         }
-        assert!(harness.transcript.cache.get(BlockId(2)).is_none());
+        assert!(harness.transcript.blocks.built(BlockId(2)).is_none());
         assert!(
-            harness.transcript.cache.get(BlockId(99)).is_none(),
+            harness.transcript.blocks.built(BlockId(99)).is_none(),
             "not built"
         );
     }
@@ -1767,7 +1579,7 @@ mod tests {
         assert_eq!(rows[1], "tool finished");
         let hit = harness.transcript.hit_test(Point::new(0, 1)).unwrap();
         assert_eq!(hit.block, BlockId(99));
-        assert!(harness.transcript.cache.get(BlockId(1)).is_none());
+        assert!(harness.transcript.blocks.built(BlockId(1)).is_none());
         harness.input(&source, button(0, 1, true), 2);
         assert_eq!(harness.transcript.selected_text(&source).unwrap(), "tool");
     }
