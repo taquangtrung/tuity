@@ -162,7 +162,7 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `select(options, chosen)` | the chosen value; opens a list | `on_change(T)` |
 | `text_field(value)` | one line, `.masked()` for a password | `on_change(String)`, `on_submit` |
 | `tabs(titles, selected)` | a row of titles, one selected | `on_select(index)` |
-| `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty | `on_change(String)`, `on_submit` |
+| `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty, `.highlight(highlighter, language)` | `on_change(String)`, `on_submit` |
 | `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |
 | `list(source)` | rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
 | `table(source, &columns)` | a header and rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
