@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::geometry::Rect;
 use crate::key::Keymap;
 use crate::style::Theme;
+use crate::text::BlockId;
 
 use crate::backend::Input;
 use crate::ui::{Effect, EventCx, Frame, Widget, WidgetId};
@@ -24,6 +25,10 @@ pub struct TranscriptControl<'a, A, S> {
     keymap: Option<Arc<Keymap<ScrollAction>>>,
     /// What a single click on a block runs.
     on_click: Option<Callback<A, BlockHit>>,
+    /// The text searched for, empty for none.
+    query: &'a str,
+    /// The block to scroll to when it changes.
+    scroll_to: Option<BlockId>,
     /// The app's blocks.
     source: &'a S,
 }
@@ -32,7 +37,7 @@ pub struct TranscriptControl<'a, A, S> {
 // TranscriptControl Implementations
 // ========================================================================
 
-impl<A, S> TranscriptControl<'_, A, S> {
+impl<'a, A, S> TranscriptControl<'a, A, S> {
     /// Runs `apply` on the app with the block and place a single click hit.
     #[must_use]
     pub fn on_click(mut self, apply: impl Fn(&mut A, BlockHit) + 'static) -> Self {
@@ -54,6 +59,25 @@ impl<A, S> TranscriptControl<'_, A, S> {
         self.copy_on_select = true;
         self
     }
+
+    /// Scrolls block `id` to the top when it is not the id of the rebuild
+    /// before; the user scrolls freely afterwards. To go to the same block
+    /// again, pass `None` in between.
+    #[must_use]
+    pub fn scroll_to(mut self, id: Option<BlockId>) -> Self {
+        self.scroll_to = id;
+        self
+    }
+
+    /// Searches for `query`, marking its matches and, when it changes,
+    /// going to the nearest one up from the bottom of the view. Bind
+    /// [`ScrollAction::FindNext`] and [`ScrollAction::FindPrevious`] to
+    /// step through them. An empty query ends the search.
+    #[must_use]
+    pub fn search(mut self, query: &'a str) -> Self {
+        self.query = query;
+        self
+    }
 }
 
 impl<A: 'static, S: TranscriptSource> Control<A> for TranscriptControl<'_, A, S> {
@@ -65,6 +89,10 @@ impl<A: 'static, S: TranscriptSource> Control<A> for TranscriptControl<'_, A, S>
 
     fn sync(&self, widget: &mut Transcript) {
         widget.set_keymap(self.keymap.clone());
+        widget.follow_block(self.scroll_to);
+        if widget.set_query(self.query) {
+            widget.find_previous(self.source);
+        }
     }
 
     fn handle(
@@ -119,6 +147,8 @@ pub fn transcript<A, S: TranscriptSource>(source: &S) -> TranscriptControl<'_, A
         copy_on_select: false,
         keymap: None,
         on_click: None,
+        query: "",
+        scroll_to: None,
         source,
     }
 }
@@ -136,6 +166,7 @@ mod tests {
     use crate::testing::TreeWindow;
     use crate::view::App;
 
+    #[derive(Default)]
     struct Log(Vec<&'static str>);
 
     impl TranscriptSource for Log {
@@ -156,15 +187,20 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
     struct Chat {
         clicked: Option<usize>,
         log: Log,
+        query: &'static str,
+        target: Option<BlockId>,
     }
 
     impl App for Chat {
         fn view(&self) -> Element<'_, Self> {
             transcript(&self.log)
                 .copy_on_select()
+                .scroll_to(self.target)
+                .search(self.query)
                 .on_click(|app: &mut Self, hit| app.clicked = Some(hit.index))
                 .into()
         }
@@ -173,8 +209,8 @@ mod tests {
     #[test]
     fn test_click_reports_the_block_and_a_drag_copies_the_selection() {
         let chat = Chat {
-            clicked: None,
             log: Log(vec!["hello there", "second"]),
+            ..Chat::default()
         };
         let mut window = TreeWindow::new(chat, Size::new(20, 4));
         window.click_on("second");
@@ -184,5 +220,33 @@ mod tests {
             .window()
             .drag(start, Point::new(start.x + 5, start.y));
         assert_eq!(window.effects(), [Effect::Copy("hello".into())]);
+    }
+
+    /// A chat of 30 rows, the third saying "needle", in a window of 4.
+    fn long_chat() -> TreeWindow<Chat> {
+        let mut rows = vec!["row"; 30];
+        rows[2] = "needle";
+        rows[20] = "twentieth";
+        let chat = Chat {
+            log: Log(rows),
+            ..Chat::default()
+        };
+        TreeWindow::new(chat, Size::new(20, 4))
+    }
+
+    #[test]
+    fn test_new_scroll_target_is_gone_to_once_and_leaves_the_user_free_to_scroll() {
+        let mut window = long_chat();
+        window.deliver(|app| app.target = Some(BlockId(20)));
+        assert_eq!(window.rows()[0], "twentieth");
+        window.window().wheel(Point::new(1, 1), -1);
+        assert_eq!(window.rows()[3], "twentieth", "not pulled back");
+    }
+
+    #[test]
+    fn test_new_query_goes_to_its_match() {
+        let mut window = long_chat();
+        window.deliver(|app| app.query = "needle");
+        assert_eq!(window.rows()[2], "needle");
     }
 }

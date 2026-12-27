@@ -17,6 +17,7 @@
 #[cfg(feature = "markdown")]
 mod markdown_log;
 mod rows;
+mod search;
 mod selection;
 mod source;
 
@@ -34,6 +35,7 @@ use crate::text::{BlockId, LayoutCache, LineOffset, RowCol, Text};
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
 use self::rows::RowIndex;
+use self::search::{Query, SearchDirection};
 pub use self::selection::{Granularity, Selection, TextPosition};
 use self::source::Tail;
 pub use self::source::TranscriptSource;
@@ -79,6 +81,10 @@ pub struct Transcript {
     committed: usize,
     /// Whether it has the keyboard.
     focused: bool,
+    /// The block the view tier last asked for.
+    followed: Option<BlockId>,
+    /// Where the match the search is at starts.
+    found: Option<TextPosition>,
     /// Its widget id.
     id: WidgetId,
     /// Each block's id as last seen, by index.
@@ -92,6 +98,8 @@ pub struct Transcript {
     measured_stats: (usize, usize),
     /// The ends of the press a selection started from.
     press: Option<(TextPosition, TextPosition)>,
+    /// What is searched for.
+    query: Option<Query>,
     /// Each block's rows, gap included.
     rows: RowIndex,
     /// The scroll position.
@@ -102,6 +110,8 @@ pub struct Transcript {
     selection: Option<Selection>,
     /// The known block the next sync's sweep for replacements starts at.
     sweep: usize,
+    /// What the next draw scrolls to.
+    target: Option<Target>,
     /// The theme it was last drawn with.
     theme: Theme,
     /// The rows drawn last frame, top first.
@@ -119,6 +129,15 @@ pub struct BlockHit {
     pub index: usize,
     /// The line and byte offset within the block.
     pub offset: LineOffset,
+}
+
+/// What a draw scrolls to, once it knows the rows around it.
+#[derive(Clone, Copy, Debug)]
+enum Target {
+    /// A block, its first row at the top of the view.
+    Block(BlockId),
+    /// A match, scrolled to the middle unless it is in view already.
+    Match(BlockHit),
 }
 
 /// One drawn row.
@@ -202,17 +221,21 @@ impl Transcript {
             cache: LayoutCache::new(),
             committed: 0,
             focused: false,
+            followed: None,
+            found: None,
             id,
             ids: Vec::new(),
             keys: Bindings::new(),
             measured: Vec::new(),
             measured_stats: (0, 0),
             press: None,
+            query: None,
             rows: RowIndex::default(),
             scroll: ScrollState::new(),
             selecting: false,
             selection: None,
             sweep: 0,
+            target: None,
             theme: Theme::dark(),
             visible: Vec::new(),
             width: 0,
@@ -258,6 +281,56 @@ impl Transcript {
     /// The scroll position.
     pub fn scroll(&mut self) -> &mut ScrollState {
         &mut self.scroll
+    }
+
+    /// Shows block `id` with its first row at the top, or as near the top
+    /// as the end allows. The next draw does it, exactly, however far the
+    /// block is; ask for a frame. An id the source lacks then is ignored.
+    pub fn scroll_to_block(&mut self, id: BlockId) {
+        self.target = Some(Target::Block(id));
+    }
+
+    /// Scrolls to block `id` when it is not the one last asked for here.
+    pub(crate) fn follow_block(&mut self, id: Option<BlockId>) {
+        if self.followed == id {
+            return;
+        }
+        self.followed = id;
+        if let Some(id) = id {
+            self.scroll_to_block(id);
+        }
+    }
+
+    /// Searches for `text` from now on, marking each match in view; an
+    /// empty text ends the search. A text without capitals ignores case,
+    /// and a match lies within one line. Returns whether the text is new.
+    pub fn set_query(&mut self, text: &str) -> bool {
+        if self.query() == text {
+            return false;
+        }
+        self.query = Query::new(text);
+        self.found = None;
+        true
+    }
+
+    /// The text searched for, empty when none is.
+    pub fn query(&self) -> &str {
+        self.query.as_ref().map_or("", Query::text)
+    }
+
+    /// Goes to the next match, from the match the search is at or else from
+    /// the top of the view, starting over past the end. The next draw
+    /// scrolls to it; ask for a frame. Reads blocks only as far as the
+    /// match, so it is slow only when none is near. `None` without a match,
+    /// without a query, and before the first draw.
+    pub fn find_next(&mut self, source: &impl TranscriptSource) -> Option<BlockHit> {
+        self.find(&self.tail(source), SearchDirection::Forward)
+    }
+
+    /// Goes to the match before, as [`Transcript::find_next`] does to the
+    /// next, from the bottom of the view when the search is at no match.
+    pub fn find_previous(&mut self, source: &impl TranscriptSource) -> Option<BlockHit> {
+        self.find(&self.tail(source), SearchDirection::Backward)
     }
 
     /// The rows of the blocks it shows, gaps included, as of the last
@@ -446,6 +519,7 @@ impl Transcript {
             let index = *live.get(id)?;
             Some(TextPosition { index, ..position })
         };
+        self.found = self.found.and_then(moved);
         self.selection = self.selection.and_then(|selection| {
             Some(Selection {
                 anchor: moved(selection.anchor)?,
@@ -571,6 +645,174 @@ impl Transcript {
         }
     }
 
+    /// Scrolls a view of `viewport` rows to `target`, building the blocks
+    /// around it so no estimate skews where it lands.
+    fn settle(
+        &mut self,
+        source: &impl TranscriptSource,
+        target: Target,
+        viewport: u16,
+        theme: &Theme,
+    ) {
+        self.resync(source);
+        let (id, offset) = match target {
+            Target::Block(id) => (id, None),
+            Target::Match(hit) => (hit.block, Some(hit.offset)),
+        };
+        let Some(index) = self.ids.iter().position(|known| *known == id) else {
+            return;
+        };
+        self.layout(source, viewport, theme);
+        let top = self.rows.find(self.scroll.offset());
+        let height = usize::from(viewport);
+        self.measure_block(source, index, theme);
+        self.measure_run(source, index + 1..source.len(), height, theme);
+        self.measure_run(source, (0..index).rev(), height, theme);
+        let row_in_block = offset
+            .and_then(|at| {
+                let block = self.cache.get(id)?;
+                block.layout.position_of(&block.text, at.line, at.offset)
+            })
+            .map_or(0, |position| position.row);
+        let row = self.rows.prefix(index) + row_in_block;
+        let shown = top.map_or(0, |(index, row)| self.rows.prefix(index) + row);
+        let offset = match target {
+            Target::Block(_) => row,
+            Target::Match(_) if (shown..shown + height).contains(&row) => shown,
+            Target::Match(_) => row.saturating_sub(height / 2),
+        };
+        self.scroll.set_extent(self.rows.total(), viewport);
+        self.scroll.scroll_to(offset);
+    }
+
+    /// Builds the blocks of `indices` in turn until they fill `rows` rows.
+    fn measure_run(
+        &mut self,
+        source: &impl TranscriptSource,
+        indices: impl Iterator<Item = usize>,
+        rows: usize,
+        theme: &Theme,
+    ) {
+        let mut filled = 0;
+        for index in indices {
+            if filled >= rows {
+                return;
+            }
+            filled += self.measure_block(source, index, theme);
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // Search
+    // --------------------------------------------------------------------
+
+    /// Goes to the nearest match toward `direction`, wrapping around, and
+    /// has the next draw show it.
+    fn find(
+        &mut self,
+        source: &impl TranscriptSource,
+        direction: SearchDirection,
+    ) -> Option<BlockHit> {
+        let query = self.query.clone()?;
+        if self.width == 0 || source.is_empty() {
+            return None;
+        }
+        self.resync(source);
+        let len = source.len();
+        let from = self.search_start(direction, len - 1);
+        // The first block is searched past `from` only, and once more whole
+        // after every other, for the matches on the near side of it.
+        let position = (0..=len).find_map(|distance| {
+            let index = match direction {
+                SearchDirection::Backward => (from.index + len - distance) % len,
+                SearchDirection::Forward => (from.index + distance) % len,
+            };
+            let text = self.current_text(source, index);
+            let mut starts = text.lines.iter().enumerate().flat_map(|(line, content)| {
+                let matches = query.matches_in(&content.plain());
+                matches.into_iter().map(move |range| LineOffset {
+                    line,
+                    offset: range.start,
+                })
+            });
+            let offset = match direction {
+                SearchDirection::Backward => starts
+                    .take_while(|start| distance > 0 || *start < from.offset)
+                    .last(),
+                SearchDirection::Forward => {
+                    starts.find(|start| distance > 0 || *start >= from.offset)
+                }
+            };
+            offset.map(|offset| TextPosition { index, offset })
+        })?;
+        let hit = BlockHit {
+            block: self.ids[position.index],
+            index: self.committed + position.index,
+            offset: position.offset,
+        };
+        self.found = Some(position);
+        self.target = Some(Target::Match(hit));
+        Some(hit)
+    }
+
+    /// Where a search toward `direction` starts: at the match it is at, or
+    /// at the far edge of the rows drawn last, held to block `last`. Matches
+    /// at or after it are ahead going forward, those before it going back.
+    fn search_start(&self, direction: SearchDirection, last: usize) -> TextPosition {
+        let end = LineOffset {
+            line: usize::MAX,
+            offset: usize::MAX,
+        };
+        if let Some(found) = self.found {
+            let offset = match direction {
+                SearchDirection::Backward => found.offset,
+                SearchDirection::Forward => LineOffset {
+                    offset: found.offset.offset + 1,
+                    ..found.offset
+                },
+            };
+            return TextPosition { offset, ..found };
+        }
+        let (edge, fallback) = match direction {
+            SearchDirection::Backward => (
+                self.visible.last(),
+                TextPosition {
+                    index: last,
+                    offset: end,
+                },
+            ),
+            SearchDirection::Forward => (self.visible.first(), TextPosition::default()),
+        };
+        let Some(edge) = edge.filter(|edge| edge.index <= last) else {
+            return fallback;
+        };
+        let drawn = edge.row.and_then(|row| {
+            let block = self.cache.get(self.ids[edge.index])?;
+            block.layout.rows().get(row)
+        });
+        let offset = drawn.map_or(end, |row| LineOffset {
+            line: row.line,
+            offset: match direction {
+                SearchDirection::Backward => row.range.end,
+                SearchDirection::Forward => row.range.start,
+            },
+        });
+        TextPosition {
+            index: edge.index,
+            offset,
+        }
+    }
+
+    /// Block `index`'s text as the source has it now, unlike
+    /// [`Transcript::block_text`], which may be an older version's.
+    fn current_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
+        let (id, version) = (source.id(index), source.version(index));
+        match self.cache.get_current(id, version, self.width) {
+            Some(block) => block.text.clone(),
+            None => source.build(index, self.width, &self.theme),
+        }
+    }
+
     // --------------------------------------------------------------------
     // Drawing
     // --------------------------------------------------------------------
@@ -597,6 +839,9 @@ impl Transcript {
             for index in 0..source.len() {
                 self.measure_block(source, index, theme);
             }
+        }
+        if let Some(target) = self.target.take() {
+            self.settle(source, target, area.height, theme);
         }
         self.layout(source, area.height, theme);
         self.visible.clear();
@@ -671,29 +916,46 @@ impl Transcript {
             return;
         };
         frame.draw_layout_row(area, block, row);
-        let Some(selection) = self.selection.filter(|selection| !selection.is_empty()) else {
-            return;
-        };
-        let layout_row = &block.layout.rows()[row];
-        let plain = block.text.lines[layout_row.line].plain();
-        let Some(covered) = selection.covered(index, layout_row.line, &plain) else {
-            return;
-        };
-        let from = covered.start.max(layout_row.range.start);
-        let to = covered.end.min(layout_row.range.end);
-        if from >= to {
+        let selection = self.selection.filter(|selection| !selection.is_empty());
+        if selection.is_none() && self.query.is_none() {
             return;
         }
-        let start_col = width(&plain[layout_row.range.start..from]);
-        let end_col = width(&plain[layout_row.range.start..to]);
-        let cols = u16::try_from(end_col - start_col).unwrap_or(u16::MAX);
-        let x = area
-            .x
-            .saturating_add(u16::try_from(start_col).unwrap_or(u16::MAX));
-        frame.patch_style(
-            Rect::new(x, area.y, cols, 1),
-            self.theme.style(Role::Selection),
-        );
+        let layout_row = &block.layout.rows()[row];
+        let line = layout_row.line;
+        let plain = block.text.lines[line].plain();
+        let mut marks = Vec::new();
+        for range in self.query.iter().flat_map(|query| query.matches_in(&plain)) {
+            let start = LineOffset {
+                line,
+                offset: range.start,
+            };
+            let is_current = self.found
+                == Some(TextPosition {
+                    index,
+                    offset: start,
+                });
+            marks.push((range.clone(), Role::Accent));
+            if is_current {
+                marks.push((range, Role::Selection));
+            }
+        }
+        let covered = selection.and_then(|selection| selection.covered(index, line, &plain));
+        marks.extend(covered.map(|range| (range, Role::Selection)));
+        for (range, role) in marks {
+            let from = range.start.max(layout_row.range.start);
+            let to = range.end.min(layout_row.range.end);
+            if from >= to {
+                continue;
+            }
+            let cells = |text: &str| u16::try_from(width(text)).unwrap_or(u16::MAX);
+            let start_col = cells(&plain[layout_row.range.start..from]);
+            let end_col = cells(&plain[layout_row.range.start..to]);
+            let x = area.x.saturating_add(start_col);
+            frame.patch_style(
+                Rect::new(x, area.y, end_col - start_col, 1),
+                self.theme.style(role),
+            );
+        }
     }
 
     // --------------------------------------------------------------------
@@ -709,6 +971,7 @@ impl Transcript {
     ) -> TranscriptResponse {
         match input {
             Input::Wheel(wheel) if wheel.rows != 0 && self.area.contains(wheel.position) => {
+                self.target = None;
                 self.scroll.scroll_by(isize::from(wheel.rows) * WHEEL_ROWS);
                 TranscriptResponse::Scrolled
             }
@@ -776,12 +1039,24 @@ impl Transcript {
                     None => TranscriptResponse::Ignored,
                 };
             }
+            ScrollAction::FindNext | ScrollAction::FindPrevious if self.query.is_none() => {
+                return TranscriptResponse::Ignored;
+            }
+            ScrollAction::FindNext => {
+                self.find(source, SearchDirection::Forward);
+                return TranscriptResponse::Scrolled;
+            }
+            ScrollAction::FindPrevious => {
+                self.find(source, SearchDirection::Backward);
+                return TranscriptResponse::Scrolled;
+            }
             ScrollAction::LineDown => self.scroll.scroll_by(1),
             ScrollAction::LineUp => self.scroll.scroll_by(-1),
             ScrollAction::PageDown => self.scroll.page(1),
             ScrollAction::PageUp => self.scroll.page(-1),
             ScrollAction::Top => self.scroll.scroll_to(0),
         }
+        self.target = None;
         TranscriptResponse::Scrolled
     }
 
@@ -1519,5 +1794,108 @@ mod tests {
         let response = harness.transcript.lend(&source).handle(&copy, &mut cx);
         assert_eq!(response, TranscriptResponse::Copied);
         assert_eq!(state.effects, [Effect::Copy("1".into())]);
+    }
+
+    /// Blocks whose heights differ, so an estimate is wrong for most.
+    fn uneven(count: usize) -> Blocks {
+        let mut source = Blocks::new(count);
+        for (index, item) in source.items.iter_mut().enumerate() {
+            item.2.push_str(&" padding".repeat(index % 7 * 4));
+        }
+        source
+    }
+
+    #[test]
+    fn test_scroll_to_a_block_never_built_puts_its_first_row_on_top() {
+        let source = uneven(500);
+        let mut harness = Harness::new(Size::new(20, 6));
+        harness.draw(&source);
+        for index in [250, 3, 480, 0] {
+            harness.transcript.scroll_to_block(BlockId(index));
+            let built = source.builds.get();
+            let rows = harness.draw(&source);
+            assert!(rows[0].starts_with(&format!("block {index} ")), "{rows:?}");
+            assert!(source.builds.get() - built <= 20, "builds only around it");
+            assert_eq!(harness.draw(&source), rows, "and stays there");
+        }
+    }
+
+    #[test]
+    fn test_scroll_to_the_last_block_fills_the_view_and_an_unknown_one_stays_put() {
+        let source = uneven(50);
+        let mut harness = Harness::new(Size::new(20, 6));
+        let bottom = harness.draw(&source);
+        harness.transcript.scroll().scroll_by(-30);
+        let before = harness.draw(&source);
+        harness.transcript.scroll_to_block(BlockId(999));
+        assert_eq!(harness.draw(&source), before);
+        harness.transcript.scroll_to_block(BlockId(49));
+        assert_eq!(harness.draw(&source), bottom);
+    }
+
+    #[test]
+    fn test_find_steps_through_matches_both_ways_and_wraps() {
+        let mut source = uneven(300);
+        source.items[40].2 = "a Needle and a needle".into();
+        source.items[200].2 = "needle".into();
+        let mut harness = Harness::new(Size::new(20, 6));
+        harness.draw(&source);
+        assert!(harness.transcript.set_query("needle"));
+        let step = |harness: &mut Harness, forward: bool| {
+            let hit = match forward {
+                true => harness.transcript.find_next(&source),
+                false => harness.transcript.find_previous(&source),
+            };
+            let hit = hit.expect("a match");
+            let rows = harness.draw(&source);
+            assert!(
+                rows.iter().any(|row| row.to_lowercase().contains("needle")),
+                "{rows:?}"
+            );
+            (hit.index, hit.offset.offset)
+        };
+        assert_eq!(step(&mut harness, false), (200, 0), "back from the bottom");
+        assert_eq!(step(&mut harness, false), (40, 15));
+        assert_eq!(step(&mut harness, false), (40, 2));
+        assert_eq!(step(&mut harness, false), (200, 0), "around the start");
+        assert_eq!(step(&mut harness, true), (40, 2), "around the end");
+        assert_eq!(step(&mut harness, true), (40, 15));
+        harness.transcript.set_query("nowhere");
+        assert_eq!(harness.transcript.find_next(&source), None);
+    }
+
+    #[test]
+    fn test_match_in_view_is_marked_without_scrolling() {
+        let source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(30, 6));
+        let before = harness.draw(&source);
+        harness.transcript.set_query("says");
+        let hit = harness.transcript.find_previous(&source).expect("a match");
+        assert_eq!(hit.index, 49);
+        assert_eq!(harness.draw(&source), before);
+        let style = |x, y| harness.buffer.get(Point::new(x, y)).map(|cell| cell.style);
+        let theme = Theme::dark();
+        let mark = theme.style(Role::Accent);
+        assert_eq!(style(9, 4), Some(mark), "a match");
+        assert_eq!(
+            style(9, 5),
+            Some(mark.patch(theme.style(Role::Selection))),
+            "the match the search is at"
+        );
+        assert_eq!(style(8, 5), Some(Style::new()), "the text before it");
+    }
+
+    #[test]
+    fn test_find_reads_a_block_changed_off_screen_since_it_was_built() {
+        let mut source = Blocks::new(100);
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        harness.transcript.scroll().scroll_to(0);
+        harness.draw(&source);
+        source.items[98].1 += 1;
+        source.items[98].2 = "fresh".into();
+        harness.transcript.set_query("fresh");
+        let hit = harness.transcript.find_next(&source);
+        assert_eq!(hit.map(|hit| hit.index), Some(98));
     }
 }

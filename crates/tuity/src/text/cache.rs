@@ -104,6 +104,14 @@ impl LayoutCache {
         self.entries.get(&id).map(|entry| &entry.block)
     }
 
+    /// Block `id` only when it was last built at `version` and `width`.
+    pub fn get_current(&self, id: BlockId, version: Version, width: u16) -> Option<&CachedBlock> {
+        self.entries
+            .get(&id)
+            .filter(|entry| entry.version == version && entry.width == width)
+            .map(|entry| &entry.block)
+    }
+
     /// Drops every block `keep` says no to.
     pub fn retain(&mut self, keep: impl Fn(BlockId) -> bool) {
         self.entries.retain(|id, _| keep(*id));

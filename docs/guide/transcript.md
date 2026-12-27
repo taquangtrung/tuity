@@ -102,6 +102,31 @@ impl<S: TranscriptSource> Chat<S> {
 
 The transcript scrolls with the wheel, the arrow keys, Page Up and Page Down, Home and End. It sticks to the bottom as new rows arrive. Once the user scrolls up it stays put, and it sticks again when they return to the bottom.
 
+## Jumping to a block
+
+`scroll_to_block(id)` shows a block with its first row at the top of the view, or as near the top as the end of the list allows. The next draw does the scrolling, after building the blocks around the target, so it lands exactly even on a block that was never built. Ask for a frame after calling it.
+
+## Search
+
+`set_query(text)` marks every match in view in the theme's `Role::Accent` style, and an empty text ends the search. A query without capitals ignores case. `find_next(&source)` and `find_previous(&source)` go to the match after or before the current one, wrapping around the ends, and scroll it to the middle of the view unless it already shows:
+
+```rust
+use tuity::ui::EventCx;
+use tuity::widgets::{Transcript, TranscriptSource};
+
+/// Goes to the newest match of what was typed in a search box.
+fn search(transcript: &mut Transcript, log: &impl TranscriptSource, typed: &str, cx: &mut EventCx<'_>) {
+    if transcript.set_query(typed) {
+        transcript.find_previous(log);
+        cx.request_redraw();
+    }
+}
+```
+
+The first search starts from the view: `find_previous` from its bottom, `find_next` from its top. To step through matches from the keyboard, bind `ScrollAction::FindNext` and `ScrollAction::FindPrevious` in the transcript's keymap; no key is bound to them by default.
+
+A search builds each block it passes that is not cached, so its cost follows the distance to the match. A query with no match reads the whole list.
+
 ## Selection and hit-testing
 
 Press and drag to select text; double click selects a word and triple click a line. When the drag ends, the response is `TranscriptResponse::SelectionChanged`. `selected_text(&source)` then returns the selected text, with rows that were split only by wrapping joined back together. To copy it through OSC 52, queue `Effect::Copy` with it.

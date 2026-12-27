@@ -131,6 +131,12 @@ pub enum ScrollAction {
     /// Copies the selection to the clipboard; the key is left unused when
     /// there is none.
     Copy,
+    /// Shows the next match of the search; the key is left unused when
+    /// nothing is searched for.
+    FindNext,
+    /// Shows the match before; the key is left unused when nothing is
+    /// searched for.
+    FindPrevious,
     /// Scrolls one row down.
     LineDown,
     /// Scrolls one row up.
