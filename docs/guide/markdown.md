@@ -59,6 +59,22 @@ Each element draws in a theme role:
 | List markers                         | `Role::Accent` |
 | Quote bars, rules, and table borders | `Role::Border` |
 
+A theme can style some parts on their own with a custom role. Unset, each part keeps the look above:
+
+| Part               | Custom role                                  |
+|--------------------|----------------------------------------------|
+| Headings, by level | `markdown.heading.1` to `markdown.heading.6` |
+| Inline code        | `markdown.inline_code`                       |
+| Quoted text        | `markdown.quote`                             |
+
+```rust
+use tuity::style::{Attributes, Role, Style, Theme};
+
+let italic = Style::new().with(Attributes::ITALIC);
+let theme = Theme::dark().with_style(Role::Custom("markdown.quote"), italic);
+# drop(theme);
+```
+
 ## Line breaks
 
 A single line break inside a paragraph is read as a space, as CommonMark asks. Chat apps often keep it instead. For that, pass `MarkdownOptions::default().with_line_breaks()` to `render_markdown_with`, or make the log with `MarkdownLog::new().with_line_breaks()`.

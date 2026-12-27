@@ -62,12 +62,28 @@ const MIN_RULE_WIDTH: u16 = 1;
 /// The role of code, inline and in blocks.
 const CODE_ROLE: Role = Role::Info;
 
+/// The custom role a theme sets inline code apart from code blocks with.
+const INLINE_CODE_PART: &str = "markdown.inline_code";
+
 /// The role under a highlighted code block's syntax styles.
 #[cfg(feature = "syntax")]
 const HIGHLIGHTED_CODE_ROLE: Role = Role::Text;
 
 /// The role of headings and table headers.
 const HEADING_ROLE: Role = Role::Title;
+
+/// The custom role a theme styles each heading level with, level 1 first.
+const HEADING_PARTS: [&str; 6] = [
+    "markdown.heading.1",
+    "markdown.heading.2",
+    "markdown.heading.3",
+    "markdown.heading.4",
+    "markdown.heading.5",
+    "markdown.heading.6",
+];
+
+/// The custom role a theme lays under quoted text with.
+const QUOTE_PART: &str = "markdown.quote";
 
 /// The role of list and task markers.
 const MARKER_ROLE: Role = Role::Accent;
@@ -130,7 +146,7 @@ struct Renderer<'t> {
     /// A blank line owed before the next block, under the containers
     /// that were open when the last block ended.
     pending_gap: Option<usize>,
-    /// The styles of the open inline tags, innermost last.
+    /// The styles of the open quotes and inline tags, innermost last.
     styles: Vec<Style>,
     /// The open table, or `None` outside one.
     table: Option<Table>,
@@ -233,7 +249,8 @@ impl<'t> Renderer<'t> {
             Event::End(tag) => self.close(tag),
             Event::Text(text) => self.push_text(&text),
             Event::Code(code) | Event::InlineMath(code) | Event::DisplayMath(code) => {
-                let style = self.style().patch(self.theme.style(CODE_ROLE));
+                let code_style = self.part_style(INLINE_CODE_PART, CODE_ROLE);
+                let style = self.style().patch(code_style);
                 self.push_span(&code, style);
             }
             Event::Html(html) | Event::InlineHtml(html) => {
@@ -269,14 +286,17 @@ impl<'t> Renderer<'t> {
     fn open(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Heading { level, .. } => {
-                let title = self.theme.style(HEADING_ROLE);
+                let depth = heading_depth(level);
+                let title = self.part_style(HEADING_PARTS[depth - 1], HEADING_ROLE);
                 self.styles.push(title);
-                let mark = HEADING_MARK.to_string().repeat(heading_depth(level));
+                let mark = HEADING_MARK.to_string().repeat(depth);
                 self.push_span(&format!("{mark} "), title);
             }
             Tag::BlockQuote(_) => {
                 self.flush_inline();
                 self.containers.push(Container::Bar);
+                let quoted = self.theme.custom_style(QUOTE_PART);
+                self.styles.push(quoted.unwrap_or_default());
             }
             Tag::CodeBlock(kind) => self.open_code(kind),
             Tag::List(start) => {
@@ -328,6 +348,7 @@ impl<'t> Renderer<'t> {
             }
             TagEnd::BlockQuote(_) => {
                 self.flush_inline();
+                self.styles.pop();
                 self.containers.pop();
                 self.owe_gap();
             }
@@ -598,7 +619,15 @@ impl<'t> Renderer<'t> {
     // Building lines
     // --------------------------------------------------------------------
 
-    /// The style of the open inline tags, innermost on top.
+    /// The style of the custom role `part`, or of `fallback` when the theme
+    /// leaves it unset.
+    fn part_style(&self, part: &str, fallback: Role) -> Style {
+        self.theme
+            .custom_style(part)
+            .unwrap_or_else(|| self.theme.style(fallback))
+    }
+
+    /// The style of the open quotes and inline tags, innermost on top.
     fn style(&self) -> Style {
         self.styles
             .iter()
@@ -778,7 +807,9 @@ impl<'t> Renderer<'t> {
 /// lists, and rendered at `width` in `theme`'s styles: headings in
 /// [`Role::Title`] after one `#` per level, code in [`Role::Info`], list
 /// markers in [`Role::Accent`], quote bars and rules in [`Role::Border`],
-/// and links as linked spans.
+/// and links as linked spans. A theme restyles a part alone with a custom
+/// role: `markdown.heading.1` to `markdown.heading.6`,
+/// `markdown.inline_code`, and `markdown.quote`.
 ///
 /// Each paragraph, heading, list item, and line of code stays one line, so
 /// the transcript wraps it and a copied selection joins it back. Indents,
@@ -876,6 +907,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::style::Color;
     use crate::text::width::width as columns;
     use crate::text::{LayoutRow, WrapMode, wrap};
 
@@ -936,6 +968,27 @@ mod tests {
         );
         let title = Theme::dark().style(HEADING_ROLE);
         assert_eq!(span_of("# Title", "Title").style, title);
+    }
+
+    #[test]
+    fn test_custom_roles_style_one_part_alone() {
+        let color = |index| Style::new().fg(Color::Indexed(index));
+        let theme = Theme::dark()
+            .with_style(Role::Custom("markdown.heading.2"), color(1))
+            .with_style(Role::Custom("markdown.inline_code"), color(2))
+            .with_style(Role::Custom("markdown.quote"), color(3));
+        let source = "# one\n\n## two\n\n`chip`\n\n```\nblock\n```\n\n> said\n\nafter";
+        let text = render_markdown(source, 80, &theme);
+        let style = |content: &str| {
+            let mut spans = text.lines.iter().flat_map(|line| &line.spans);
+            spans.find(|span| span.content == content).map(|s| s.style)
+        };
+        assert_eq!(style("one"), Some(theme.style(HEADING_ROLE)));
+        assert_eq!(style("two"), Some(color(1)));
+        assert_eq!(style("chip"), Some(color(2)));
+        assert_eq!(style("block"), Some(theme.style(CODE_ROLE)));
+        assert_eq!(style("said"), Some(color(3)));
+        assert_eq!(style("after"), Some(Style::new()));
     }
 
     #[test]
