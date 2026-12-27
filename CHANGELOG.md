@@ -30,6 +30,7 @@
 - Add custom roles for each part of rendered Markdown, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
+- Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 - Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.
 - Fix a click beside a link counting as a click on it.

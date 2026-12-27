@@ -102,7 +102,8 @@ pub struct Transcript {
     keys: Bindings<ScrollAction>,
     /// The width each block's height was measured at, by index.
     measured: Vec<Option<u16>>,
-    /// The sum and count of measured heights, for estimates.
+    /// The sum and count of heights measured at this width, without their
+    /// gaps, for estimates.
     measured_stats: (usize, usize),
     /// The ends of the press a selection started from.
     press: Option<(TextPosition, TextPosition)>,
@@ -630,14 +631,17 @@ impl Transcript {
 
     /// Re-estimates every height for a new `width`, scaled from the old.
     fn rewidth(&mut self, width: u16) {
-        let old = self.width.max(1);
+        let old = usize::from(self.width.max(1));
+        let new = usize::from(width.max(1));
+        let scaled = |rows: usize| (rows * old).div_ceil(new).max(1);
         let heights: Vec<usize> = (0..self.rows.len())
-            .map(|index| {
-                (self.rows.get(index) * usize::from(old))
-                    .div_ceil(usize::from(width.max(1)))
-                    .max(1)
-            })
+            .map(|index| scaled(self.rows.get(index)))
             .collect();
+        // The old average stands in as one block's height until enough are
+        // measured at the new width.
+        if self.measured_stats.1 > 0 {
+            self.measured_stats = (scaled(self.estimate()), 1);
+        }
         self.rows = RowIndex::from_values(heights);
         self.measured
             .iter_mut()
@@ -645,7 +649,7 @@ impl Transcript {
         self.width = width;
     }
 
-    /// The rows a block never built is assumed to take.
+    /// The rows a block never built is assumed to take, without its gap.
     fn estimate(&self) -> usize {
         let (sum, count) = self.measured_stats;
         match count {
@@ -673,10 +677,11 @@ impl Transcript {
                 .get_or_build(source.id(index), source.version(index), width, |width| {
                     source.build(index, width, theme)
                 });
-        let rows = block.layout.row_count() + usize::from(source.gap(index));
+        let content_rows = block.layout.row_count();
+        let rows = content_rows + usize::from(source.gap(index));
         if self.measured[index] != Some(width) {
             self.measured[index] = Some(width);
-            self.measured_stats.0 += rows;
+            self.measured_stats.0 += content_rows;
             self.measured_stats.1 += 1;
         }
         self.rows.set(index, rows);
@@ -1398,10 +1403,12 @@ mod tests {
     use crate::ui::{EventState, FocusTree, Overlay};
 
     /// Blocks of text, counting the builds; the first `finals` are final,
-    /// and each ends in a span linking to `link` when it is set.
+    /// each has `gap` blank rows after it, and each ends in a span linking to
+    /// `link` when it is set.
     struct Blocks {
         builds: Cell<usize>,
         finals: usize,
+        gap: u16,
         items: Vec<(u64, u64, String)>,
         link: Option<&'static str>,
     }
@@ -1414,6 +1421,7 @@ mod tests {
             Self {
                 builds: Cell::new(0),
                 finals: 0,
+                gap: 0,
                 items,
                 link: None,
             }
@@ -1431,6 +1439,10 @@ mod tests {
 
         fn version(&self, index: usize) -> Version {
             Version(self.items[index].1)
+        }
+
+        fn gap(&self, _index: usize) -> u16 {
+            self.gap
         }
 
         fn build(&self, index: usize, _width: u16, theme: &Theme) -> Text {
@@ -2062,6 +2074,32 @@ mod tests {
         harness.transcript.set_query("fresh");
         let hit = harness.transcript.find_next(&source);
         assert_eq!(hit.map(|hit| hit.index), Some(98));
+    }
+
+    #[test]
+    fn test_new_blocks_are_estimated_by_heights_at_the_current_width() {
+        let mut source = Blocks::new(50);
+        let mut harness = Harness::new(Size::new(8, 12));
+        harness.draw(&source);
+        harness.resize(Size::new(30, 2));
+        harness.draw(&source);
+        let before = harness.transcript.content_rows();
+        source.items.extend(Blocks::new(150).items.split_off(50));
+        harness.draw(&source);
+        assert_eq!(harness.transcript.content_rows() - before, 100);
+    }
+
+    #[test]
+    fn test_estimates_count_a_gap_once() {
+        let mut source = Blocks {
+            gap: 1,
+            ..Blocks::new(50)
+        };
+        let mut harness = Harness::new(Size::new(30, 6));
+        harness.draw(&source);
+        source.items.extend(Blocks::new(150).items.split_off(50));
+        harness.draw(&source);
+        assert_eq!(harness.transcript.content_rows(), 300);
     }
 
     #[test]
