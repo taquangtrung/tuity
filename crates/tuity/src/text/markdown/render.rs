@@ -91,6 +91,12 @@ const MARKER_ROLE: Role = Role::Accent;
 /// The role of quote bars, thematic breaks, and table rules.
 const RULE_ROLE: Role = Role::Border;
 
+/// The role of a link's address, shown after its text.
+const ADDRESS_ROLE: Role = Role::Dim;
+
+/// What the target of a link to an email address starts with.
+const MAIL_SCHEME: &str = "mailto:";
+
 /// The role of HTML, shown as written.
 const HTML_ROLE: Role = Role::Dim;
 
@@ -120,6 +126,9 @@ pub struct MarkdownOptions {
     /// Whether a line break in a paragraph is kept, as chat apps show it,
     /// rather than read as a space, as CommonMark does.
     pub keeps_line_breaks: bool,
+    /// Whether a link's address follows its text, for terminals that cannot
+    /// open a linked span. A link whose text is its address shows it once.
+    pub shows_link_targets: bool,
 }
 
 /// The state of one render: the blocks open around the current event,
@@ -138,8 +147,8 @@ struct Renderer<'t> {
     highlighter: Option<&'t SyntaxHighlighter>,
     /// The lines built so far.
     lines: Vec<Line>,
-    /// The targets of the open links, innermost last.
-    links: Vec<Arc<str>>,
+    /// The open links, innermost last.
+    links: Vec<OpenLink>,
     /// The next number of each open list, `None` for an unordered one.
     lists: Vec<Option<u64>>,
     /// How it renders, but for the highlighter, which may come alone.
@@ -155,6 +164,14 @@ struct Renderer<'t> {
     theme: &'t Theme,
     /// The width the block is rendered at.
     width: u16,
+}
+
+/// A link whose text is being built.
+struct OpenLink {
+    /// The index of its first span in the inline run.
+    start: usize,
+    /// Its address.
+    target: Arc<str>,
 }
 
 /// A block that puts a prefix before every row inside it.
@@ -215,6 +232,13 @@ impl MarkdownOptions {
     #[must_use]
     pub fn with_line_breaks(mut self) -> Self {
         self.keeps_line_breaks = true;
+        self
+    }
+
+    /// These options with each link's address shown after its text.
+    #[must_use]
+    pub fn with_link_targets(mut self) -> Self {
+        self.shows_link_targets = true;
         self
     }
 }
@@ -331,8 +355,10 @@ impl<'t> Renderer<'t> {
             Tag::Strikethrough => self.styles.push(Style::new().with(Attributes::STRIKE)),
             Tag::Superscript | Tag::Subscript => self.styles.push(Style::new()),
             Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
-                self.links
-                    .push(Arc::from(sanitize(&dest_url, SanitizeOptions::default())));
+                self.links.push(OpenLink {
+                    start: self.inline.len(),
+                    target: Arc::from(sanitize(&dest_url, SanitizeOptions::default())),
+                });
             }
             Tag::Paragraph
             | Tag::HtmlBlock
@@ -388,15 +414,31 @@ impl<'t> Renderer<'t> {
             | TagEnd::Subscript => {
                 self.styles.pop();
             }
-            TagEnd::Link | TagEnd::Image => {
-                self.links.pop();
-            }
+            TagEnd::Link | TagEnd::Image => self.close_link(),
             TagEnd::TableRow
             | TagEnd::FootnoteDefinition
             | TagEnd::DefinitionList
             | TagEnd::DefinitionListDefinition
             | TagEnd::MetadataBlock(_) => {}
         }
+    }
+
+    /// Closes a link, its address after its text when that is asked for and
+    /// the text does not already show it.
+    fn close_link(&mut self) {
+        if self.options.shows_link_targets
+            && let Some(OpenLink { start, target }) = self.links.last()
+        {
+            let spans = self.inline.get(*start..).unwrap_or_default();
+            let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
+            let address = target.strip_prefix(MAIL_SCHEME).unwrap_or(target);
+            if !address.is_empty() && text != address && text != **target {
+                let shown = format!(" ({address})");
+                let style = self.style().patch(self.theme.style(ADDRESS_ROLE));
+                self.push_span(&shown, style);
+            }
+        }
+        self.links.pop();
     }
 
     /// Opens a list item, numbered when its list is ordered.
@@ -664,7 +706,7 @@ impl<'t> Renderer<'t> {
             .map(|part| sanitize(part, options).into_owned())
             .collect();
         let mut span = Span::styled(parts.join("\n"), style);
-        span.link = self.links.last().cloned();
+        span.link = self.links.last().map(|link| Arc::clone(&link.target));
         self.inline.push(span);
     }
 
@@ -1201,6 +1243,24 @@ x = 1
         let span = span_of("see [docs](https://a.example)", "docs");
         assert_eq!(span.link.as_deref(), Some("https://a.example"));
         assert_eq!(span_of("see [docs](https://a.example)", "see ").link, None);
+    }
+
+    #[test]
+    fn test_link_targets_follow_the_text_unless_it_shows_them() {
+        let options = MarkdownOptions::default().with_link_targets();
+        let shown = |source: &str| {
+            let text = render_markdown_with(source, 80, &Theme::dark(), &options);
+            drawn(&text, 80)
+        };
+        assert_eq!(
+            shown("see [the *docs*](https://a.example), or"),
+            ["see the docs (https://a.example), or"]
+        );
+        assert_eq!(
+            shown("<https://a.example> or <me@a.example>"),
+            ["https://a.example or me@a.example"]
+        );
+        assert_eq!(shown("| a |\n|---|\n| [b](c) |"), ["a", "─────", "b (c)"]);
     }
 
     #[test]

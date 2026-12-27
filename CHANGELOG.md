@@ -17,6 +17,7 @@
 - Add framed code blocks to Markdown: `MarkdownOptions`, `render_markdown_with`, and `MarkdownLog::with_framed_code`.
 - Add `with_line_breaks` to `MarkdownOptions` and `MarkdownLog`, to keep line breaks in paragraphs.
 - Add `MarkdownOptions::without_heading_marks`, to hide the `#` marks, and `MarkdownLog::with_options`.
+- Add `MarkdownOptions::with_link_targets`, to show each link's address after its text.
 - Add custom roles for heading levels, inline code, and quotes, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

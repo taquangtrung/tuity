@@ -80,6 +80,7 @@ let theme = Theme::dark().with_style(Role::Custom("markdown.quote"), italic);
 `render_markdown_with` takes a `MarkdownOptions`, and `MarkdownLog::new().with_options(options)` renders every reply with one. Line breaks and framed code have sections below. The others:
 
 - `without_heading_marks()` leaves out the `#` marks, for a theme that styles each heading level.
+- `with_link_targets()` shows a link's address after its text, for terminals without hyperlinks. A link whose text is its address shows it once.
 
 ## Line breaks
 
