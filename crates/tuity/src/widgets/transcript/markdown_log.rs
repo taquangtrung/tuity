@@ -1,11 +1,11 @@
 //! [`MarkdownLog`]: streamed Markdown replies, ready to lend a transcript,
 //! each top-level block of each reply shown as its own transcript block.
 
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 use std::sync::Arc;
 
 use crate::style::Theme;
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 use crate::text::SyntaxHighlighter;
 use crate::text::{BlockId, MarkdownBlocks, MarkdownOptions, Text, Version, render_markdown_with};
 
@@ -70,7 +70,7 @@ impl MarkdownLog {
 
     /// This log with code blocks highlighted by `highlighter`, shared since
     /// one holds every grammar.
-    #[cfg(feature = "syntax")]
+    #[cfg(feature = "syntax-core")]
     #[must_use]
     pub fn with_highlighter(mut self, highlighter: Arc<SyntaxHighlighter>) -> Self {
         self.options.highlighter = Some(highlighter);

@@ -68,6 +68,8 @@ jobs:
         run: cargo clippy -p tuity --all-targets -- -D warnings
       - name: Lint with Markdown but no highlighting
         run: cargo clippy -p tuity --all-targets --features testing,markdown -- -D warnings
+      - name: Lint with highlighting but no bundled grammars
+        run: cargo clippy -p tuity --all-targets --features testing,syntax-core -- -D warnings
       - name: Test Markdown without highlighting
         run: cargo test -p tuity --features testing,markdown
 

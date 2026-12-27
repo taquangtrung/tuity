@@ -1,9 +1,11 @@
-//! Code highlighted by its language, with the TextMate grammars bundled
-//! with `syntactic`, for Markdown code blocks.
+//! Code highlighted by its language, with TextMate grammars, those bundled
+//! with `syntactic` or an app's own, for Markdown code blocks.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
+
+use thiserror::Error;
 
 use syntactic::{Highlighter, Languages, Registry, Token, TokenizedText, Tokenizer};
 
@@ -44,8 +46,8 @@ const KEPT_BLOCKS: usize = 16;
 // ========================================================================
 
 /// Highlights code by its language: a fence's language names it by id,
-/// alias, or file extension (`rust`, `Rust`, `rs`). It holds every bundled
-/// grammar and a tokenizer per grammar used, so make one and share it.
+/// alias, or file extension (`rust`, `Rust`, `rs`). It holds its grammars
+/// and a tokenizer per grammar used, so make one and share it.
 ///
 /// It keeps the blocks it highlighted last, line by line: a block that grew
 /// by appending, as streamed code does, tokenizes only its lines from the
@@ -60,6 +62,17 @@ pub struct SyntaxHighlighter {
     registry: Registry,
     /// The tokenizers and blocks kept between calls.
     kept: Mutex<Kept>,
+}
+
+/// A grammar that could not be read.
+#[derive(Debug, Error)]
+#[error("grammar {index} could not be read")]
+#[non_exhaustive]
+pub struct GrammarError {
+    /// Its place among those given, from 0.
+    pub index: usize,
+    /// What is wrong with it.
+    source: syntactic::Error,
 }
 
 /// What highlighting keeps between calls, behind one lock.
@@ -104,12 +117,38 @@ impl SyntaxHighlighter {
     /// A highlighter with every bundled grammar, each read and compiled
     /// the first time a block of its language is highlighted, so make one
     /// per app and share it.
+    #[cfg(feature = "syntax")]
     pub fn new() -> Self {
+        Self::with_registry(Registry::bundled())
+    }
+
+    /// A highlighter with only `grammars`, each the text of a TextMate
+    /// grammar in JSON (a `.tmLanguage.json`). A fence's language finds one
+    /// by its usual scope, as `rust` does `source.rust`; code in a language
+    /// with no grammar here draws plain.
+    ///
+    /// # Errors
+    ///
+    /// When a grammar is not valid JSON, or names no scope.
+    pub fn with_grammars(
+        grammars: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Self, GrammarError> {
+        let mut registry = Registry::new();
+        for (index, grammar) in grammars.into_iter().enumerate() {
+            registry
+                .add_json(grammar.as_ref())
+                .map_err(|source| GrammarError { index, source })?;
+        }
+        Ok(Self::with_registry(registry))
+    }
+
+    /// A highlighter with the grammars of `registry`.
+    fn with_registry(registry: Registry) -> Self {
         let names: Vec<&str> = SYNTAX_STYLES.iter().map(|style| style.name).collect();
         Self {
             highlighter: Highlighter::new(&names),
             languages: Languages::builtin(),
-            registry: Registry::bundled(),
+            registry,
             kept: Mutex::new(Kept::default()),
         }
     }
@@ -171,7 +210,7 @@ impl SyntaxHighlighter {
     }
 
     /// Forgets the blocks kept, so the next call highlights from scratch.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "syntax"))]
     fn forget_blocks(&self) {
         self.kept
             .lock()
@@ -187,6 +226,7 @@ impl SyntaxHighlighter {
     }
 }
 
+#[cfg(feature = "syntax")]
 impl Default for SyntaxHighlighter {
     fn default() -> Self {
         Self::new()
@@ -266,7 +306,7 @@ fn matching_lines(block: &HighlightedBlock, code: &[&str]) -> usize {
 // Tests
 // ========================================================================
 
-#[cfg(test)]
+#[cfg(all(test, feature = "syntax"))]
 mod tests {
     use std::sync::LazyLock;
 
@@ -324,6 +364,24 @@ mod tests {
         let pink = Style::new().fg(Color::Indexed(13));
         let theme = Theme::dark().with_style(Role::Custom("syntax.keyword"), pink);
         assert_eq!(style_of("```rust\nfn f() {}\n```", "fn", &theme), pink);
+    }
+
+    #[test]
+    fn test_only_the_grammars_given_highlight() {
+        let grammar = r#"{"scopeName": "source.rust",
+            "patterns": [{"match": "\\bfn\\b", "name": "keyword.other.rust"}]}"#;
+        let highlighter = SyntaxHighlighter::with_grammars([grammar]).expect("a grammar");
+        let theme = Theme::dark();
+        let base = Style::new();
+        let spans = highlighter.highlight("rs", &["fn f"], base, &theme);
+        let spans = spans.expect("the grammar given");
+        assert_eq!(spans[0][0], Span::styled("fn", theme.style(Role::Accent)));
+        assert_eq!(
+            highlighter.highlight("python", &["def"], base, &theme),
+            None
+        );
+        let error = SyntaxHighlighter::with_grammars([grammar, "{}"]).expect_err("no scope");
+        assert_eq!(error.index, 1);
     }
 
     #[test]

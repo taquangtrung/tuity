@@ -15,7 +15,8 @@ version.workspace = true
 [features]
 event-stream = ["crossterm/event-stream", "dep:futures-core"]
 markdown = ["dep:pulldown-cmark"]
-syntax = ["markdown", "dep:syntactic", "syntactic/grammars"]
+syntax = ["syntax-core", "syntactic/grammars"]
+syntax-core = ["markdown", "dep:syntactic"]
 testing = []
 
 [dependencies]

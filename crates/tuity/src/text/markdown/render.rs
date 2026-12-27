@@ -11,7 +11,7 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag,
 use super::EXTENSIONS;
 use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 use crate::text::syntax::SyntaxHighlighter;
 use crate::text::width::{truncate, width};
 use crate::text::{DiffOptions, Line, Prefix, Span, Text, WrapMode, render_diff, wrap};
@@ -68,7 +68,7 @@ const CODE_ROLE: Role = Role::Info;
 const INLINE_CODE_PART: &str = "markdown.inline_code";
 
 /// The role under a highlighted code block's syntax styles.
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 const HIGHLIGHTED_CODE_ROLE: Role = Role::Text;
 
 /// The role of headings and table headers.
@@ -125,7 +125,7 @@ pub struct MarkdownOptions {
     /// the levels apart by style.
     pub hides_heading_marks: bool,
     /// Highlights code blocks whose fence names a language, if set.
-    #[cfg(feature = "syntax")]
+    #[cfg(feature = "syntax-core")]
     pub highlighter: Option<Arc<SyntaxHighlighter>>,
     /// Whether a line break in a paragraph is kept, as chat apps show it,
     /// rather than read as a space, as CommonMark does.
@@ -147,7 +147,7 @@ struct Renderer<'t> {
     /// The spans of the paragraph, heading, or cell being built.
     inline: Vec<Span>,
     /// Highlights code blocks whose fence names a language, if set.
-    #[cfg(feature = "syntax")]
+    #[cfg(feature = "syntax-core")]
     highlighter: Option<&'t SyntaxHighlighter>,
     /// The lines built so far.
     lines: Vec<Line>,
@@ -233,7 +233,7 @@ impl MarkdownOptions {
 
     /// These options with code highlighted by `highlighter`, shared since
     /// one holds every grammar.
-    #[cfg(feature = "syntax")]
+    #[cfg(feature = "syntax-core")]
     #[must_use]
     pub fn with_highlighter(mut self, highlighter: Arc<SyntaxHighlighter>) -> Self {
         self.highlighter = Some(highlighter);
@@ -267,7 +267,7 @@ impl<'t> Renderer<'t> {
             code_language: None,
             containers: Vec::new(),
             inline: Vec::new(),
-            #[cfg(feature = "syntax")]
+            #[cfg(feature = "syntax-core")]
             highlighter: options.highlighter.as_deref(),
             lines: Vec::new(),
             links: Vec::new(),
@@ -587,7 +587,7 @@ impl<'t> Renderer<'t> {
     /// The spans of each of a code block's `lines`: highlighted when its
     /// fence names a language the highlighter knows, else in the code style.
     fn code_spans(&mut self, lines: &[&str]) -> Vec<Vec<Span>> {
-        #[cfg(feature = "syntax")]
+        #[cfg(feature = "syntax-core")]
         if let Some(spans) = self.highlight_code(lines) {
             return spans;
         }
@@ -606,7 +606,7 @@ impl<'t> Renderer<'t> {
 
     /// The highlighted spans of each of a code block's `lines`, or `None`
     /// without a highlighter or a language it knows.
-    #[cfg(feature = "syntax")]
+    #[cfg(feature = "syntax-core")]
     fn highlight_code(&mut self, lines: &[&str]) -> Option<Vec<Vec<Span>>> {
         let language = self.code_language.as_deref()?;
         let base = self.theme.style(HIGHLIGHTED_CODE_ROLE);
@@ -909,7 +909,7 @@ pub fn render_markdown(source: &str, width: u16, theme: &Theme) -> Text {
 /// whose fence names a language highlighted by `highlighter`: `rust`,
 /// `Python`, or an extension such as `rs`. A theme restyles a highlight
 /// name with the custom role `syntax.<name>`, as `syntax.keyword`.
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 pub fn render_markdown_highlighted(
     source: &str,
     width: u16,

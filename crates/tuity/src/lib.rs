@@ -49,6 +49,8 @@
 //!   text for a transcript block, and `widgets::MarkdownLog`.
 //! - `syntax`: `markdown` with code blocks highlighted by their language,
 //!   through `text::SyntaxHighlighter` and its bundled grammars.
+//! - `syntax-core`: `syntax` without the grammars, about 10 MB of a
+//!   release binary, for an app that adds only those it wants.
 //! - `testing`: [`testing`], a headless window that sends keys by notation
 //!   and advances a fake clock.
 //!

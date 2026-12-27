@@ -9,7 +9,7 @@ mod diff;
 mod markdown;
 mod sanitize;
 mod styled;
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 mod syntax;
 pub mod width;
 mod wrap;
@@ -17,12 +17,12 @@ mod wrap;
 pub use ansi::parse_ansi;
 pub use cache::{BlockId, CachedBlock, LayoutCache, Version};
 pub use diff::{DiffNumbers, DiffOptions, render_diff};
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 pub use markdown::render_markdown_highlighted;
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownBlocks, MarkdownOptions, render_markdown, render_markdown_with};
 pub use sanitize::{CONTROL_PLACEHOLDER, DEFAULT_TAB_STOP, SanitizeOptions, sanitize};
 pub use styled::{Line, Prefix, Span, Text};
-#[cfg(feature = "syntax")]
-pub use syntax::SyntaxHighlighter;
+#[cfg(feature = "syntax-core")]
+pub use syntax::{GrammarError, SyntaxHighlighter};
 pub use wrap::{LayoutRow, LineOffset, RowCol, TextLayout, WrapMode, wrap};

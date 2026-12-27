@@ -20,6 +20,7 @@ The `testing` feature adds [`TestWindow`], a headless window for tests. The othe
 
 - `markdown`: renders Markdown into transcript blocks (see [Markdown](markdown.md)).
 - `syntax`: `markdown` plus highlighted code blocks.
+- `syntax-core`: `syntax` without its bundled grammars, for an app that [adds its own](markdown.md#highlighting-code).
 - `event-stream`: an async input stream, for an app that runs its own `select!` loop.
 
 ## A first app

@@ -8,7 +8,7 @@ mod render;
 use pulldown_cmark::Options;
 
 pub use self::blocks::MarkdownBlocks;
-#[cfg(feature = "syntax")]
+#[cfg(feature = "syntax-core")]
 pub use self::render::render_markdown_highlighted;
 pub use self::render::{MarkdownOptions, render_markdown, render_markdown_with};
 
