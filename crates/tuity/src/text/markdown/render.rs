@@ -9,6 +9,7 @@ use std::sync::Arc;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
 
 use super::EXTENSIONS;
+use super::blocks::follows_blank_line;
 use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize, sanitize_from};
 #[cfg(feature = "syntax-core")]
@@ -143,6 +144,9 @@ pub struct MarkdownOptions {
     /// Whether a line break in a paragraph is kept, as chat apps show it,
     /// rather than read as a space, as CommonMark does.
     pub keeps_line_breaks: bool,
+    /// Whether blocks are apart by a blank line only where the source has
+    /// one, rather than always.
+    pub keeps_source_spacing: bool,
     /// Whether a link's address follows its text, for terminals that cannot
     /// open a linked span. A link whose text is its address shows it once.
     pub shows_link_targets: bool,
@@ -175,6 +179,8 @@ struct Renderer<'t> {
     /// A blank line owed before the next block, under the containers
     /// that were open when the last block ended.
     pending_gap: Option<usize>,
+    /// The Markdown rendered.
+    source: &'t str,
     /// The styles of the open quotes and inline tags, innermost last.
     styles: Vec<Style>,
     /// The open table, or `None` outside one.
@@ -264,6 +270,14 @@ impl MarkdownOptions {
         self
     }
 
+    /// These options with a blank line between blocks only where the source
+    /// has one.
+    #[must_use]
+    pub fn with_source_spacing(mut self) -> Self {
+        self.keeps_source_spacing = true;
+        self
+    }
+
     /// These options with square corners on code frames.
     #[must_use]
     pub fn with_square_corners(mut self) -> Self {
@@ -284,8 +298,8 @@ impl MarkdownOptions {
 // ========================================================================
 
 impl<'t> Renderer<'t> {
-    /// A render at `width` in `theme`'s styles, as `options` ask.
-    fn new(width: u16, theme: &'t Theme, options: &'t MarkdownOptions) -> Self {
+    /// A render of `source` at `width` in `theme`'s styles, as `options` ask.
+    fn new(source: &'t str, width: u16, theme: &'t Theme, options: &'t MarkdownOptions) -> Self {
         Self {
             code: None,
             code_language: None,
@@ -298,6 +312,7 @@ impl<'t> Renderer<'t> {
             lists: Vec::new(),
             options,
             pending_gap: None,
+            source,
             styles: Vec::new(),
             table: None,
             theme,
@@ -309,8 +324,11 @@ impl<'t> Renderer<'t> {
     // Events
     // --------------------------------------------------------------------
 
-    /// Applies one parser event.
-    fn apply(&mut self, event: Event<'_>) {
+    /// Applies one parser event, read from the bytes `range` of the source.
+    fn apply(&mut self, event: Event<'_>, range: &Range<usize>) {
+        if starts_block(&event) {
+            self.space_block(range.start);
+        }
         match event {
             Event::Start(tag) => self.open(tag),
             Event::End(tag) => self.close(tag),
@@ -786,9 +804,23 @@ impl<'t> Renderer<'t> {
     }
 
     /// Owes a blank line before the next block, under the containers open
-    /// now.
+    /// now, unless the source's own spacing decides.
     fn owe_gap(&mut self) {
-        self.pending_gap = Some(self.containers.len());
+        if !self.options.keeps_source_spacing {
+            self.pending_gap = Some(self.containers.len());
+        }
+    }
+
+    /// Owes a blank line before the block starting at byte `start` when the
+    /// source has one there and its spacing is kept.
+    fn space_block(&mut self, start: usize) {
+        if !self.options.keeps_source_spacing {
+            return;
+        }
+        self.flush_inline();
+        if self.pending_gap.is_none() && follows_blank_line(self.source, start) {
+            self.pending_gap = Some(self.containers.len());
+        }
     }
 
     /// Turns the inline run, if any, into lines, one per hard break; a
@@ -946,9 +978,9 @@ pub fn render_markdown_highlighted(
     highlighter: &SyntaxHighlighter,
 ) -> Text {
     let options = MarkdownOptions::default();
-    let mut renderer = Renderer::new(width, theme, &options);
+    let mut renderer = Renderer::new(source, width, theme, &options);
     renderer.highlighter = Some(highlighter);
-    render(renderer, source)
+    render(renderer)
 }
 
 /// `source` rendered as [`render_markdown`] does, with `options`.
@@ -958,15 +990,33 @@ pub fn render_markdown_with(
     theme: &Theme,
     options: &MarkdownOptions,
 ) -> Text {
-    render(Renderer::new(width, theme, options), source)
+    render(Renderer::new(source, width, theme, options))
 }
 
-/// `source` read as Markdown and rendered by `renderer`.
-fn render(mut renderer: Renderer<'_>, source: &str) -> Text {
-    for event in Parser::new_ext(source, EXTENSIONS) {
-        renderer.apply(event);
+/// The source of `renderer` read as Markdown and rendered.
+fn render(mut renderer: Renderer<'_>) -> Text {
+    for (event, range) in Parser::new_ext(renderer.source, EXTENSIONS).into_offset_iter() {
+        renderer.apply(event, &range);
     }
     renderer.finish()
+}
+
+/// Whether `event` starts a block that may stand apart from the one before.
+fn starts_block(event: &Event<'_>) -> bool {
+    matches!(
+        event,
+        Event::Rule
+            | Event::Start(
+                Tag::BlockQuote(_)
+                    | Tag::CodeBlock(_)
+                    | Tag::Heading { .. }
+                    | Tag::HtmlBlock
+                    | Tag::Item
+                    | Tag::List(_)
+                    | Tag::Paragraph
+                    | Tag::Table(_)
+            )
+    )
 }
 
 /// A fence's language as a label: its control characters dropped.
@@ -1187,6 +1237,29 @@ mod tests {
         assert_eq!(
             drawn(&text, 80),
             ["one", "two", "", "• a", "  b", "", "│ c", "│ d"]
+        );
+    }
+
+    #[test]
+    fn test_source_spacing_has_a_blank_line_only_where_the_source_does() {
+        let options = MarkdownOptions::default().with_source_spacing();
+        let shown = |source: &str| {
+            drawn(
+                &render_markdown_with(source, 80, &Theme::dark(), &options),
+                80,
+            )
+        };
+        assert_eq!(
+            shown("# T\nRun:\n```\nmake\n```\nthen\n\n\nend"),
+            ["# T", "Run:", "make", "then", "", "end"]
+        );
+        assert_eq!(
+            shown("- a\n  - b\n\n- c\n- d\n  ```\n  x\n  ```\n  e"),
+            ["• a", "  • b", "", "• c", "• d", "  x", "  e"]
+        );
+        assert_eq!(
+            shown("a\n> b\n>\n> c\n\nd"),
+            ["a", "│ b", "│", "│ c", "", "d"]
         );
     }
 
@@ -1463,6 +1536,8 @@ x = 1
         fn test_any_input_renders_without_panicking(source in "[-> *`#|:~\\[\\]()a-z0-9 \n]{0,120}", width in 0u16..40) {
             render_markdown(&source, width, &Theme::dark());
             framed(&source, width);
+            let options = MarkdownOptions::default().with_framed_code().with_source_spacing();
+            render_markdown_with(&source, width, &Theme::dark(), &options);
         }
 
         #[test]

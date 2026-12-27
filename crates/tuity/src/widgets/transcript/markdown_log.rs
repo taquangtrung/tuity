@@ -18,7 +18,7 @@ use super::source::TranscriptSource;
 /// The bits of a block id that hold the block's index in its reply.
 const BLOCK_BITS: u32 = 32;
 
-/// The blank rows after each block, as between blocks of one render.
+/// The blank rows after a block, as between blocks of one render.
 const BLOCK_GAP: u16 = 1;
 
 // ========================================================================
@@ -172,8 +172,15 @@ impl TranscriptSource for MarkdownLog {
         render_markdown_with(self.markdown(index), width, theme, &self.options)
     }
 
-    fn gap(&self, _index: usize) -> u16 {
-        BLOCK_GAP
+    fn gap(&self, index: usize) -> u16 {
+        let (reply, block) = self.locate(index);
+        let reply = &self.replies[reply];
+        let is_joined = self.options.keeps_source_spacing
+            && reply.blocks.has_blank_after(&reply.text, block) == Some(false);
+        match is_joined {
+            true => 0,
+            false => BLOCK_GAP,
+        }
     }
 
     fn is_final(&self, index: usize) -> bool {
@@ -228,6 +235,17 @@ mod tests {
         let mut unique = after.clone();
         unique.dedup();
         assert_eq!(unique.len(), after.len());
+    }
+
+    #[test]
+    fn test_source_spacing_joins_blocks_the_source_does_but_never_replies() {
+        let options = MarkdownOptions::default().with_source_spacing();
+        let mut log = MarkdownLog::new().with_options(options);
+        log.append("Run:\n```\nmake\n```\n\nthen");
+        log.push_reply();
+        log.append("next");
+        let gaps: Vec<u16> = (0..log.len()).map(|index| log.gap(index)).collect();
+        assert_eq!(gaps, [0, 1, 1, 1]);
     }
 
     #[test]

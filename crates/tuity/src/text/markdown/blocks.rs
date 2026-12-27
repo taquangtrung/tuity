@@ -20,6 +20,9 @@ const UNSETTLED_BLOCKS: usize = 2;
 /// sources under 4 GiB.
 const RANGE_START_SHIFT: u32 = 32;
 
+/// What marks each line of a block quote.
+const QUOTE_MARK: char = '>';
+
 // ========================================================================
 // Data Structures
 // ========================================================================
@@ -96,6 +99,13 @@ impl MarkdownBlocks {
         self.starts[index]..end
     }
 
+    /// Whether `source`, the one last read, has a blank line between block
+    /// `index` and the next; `None` for the last block.
+    pub(crate) fn has_blank_after(&self, source: &str, index: usize) -> Option<bool> {
+        let next = self.starts.get(index + 1)?;
+        Some(follows_blank_line(source, *next))
+    }
+
     /// A version for block `index` to give the transcript: it changes
     /// whenever the block's range does, which, as the source only grows,
     /// is whenever the block's text does.
@@ -146,6 +156,16 @@ fn top_level_starts(source: &str) -> Vec<usize> {
         }
     }
     starts
+}
+
+/// Whether the line above the one byte `offset` of `source` is on is blank,
+/// quote markers aside; the first line has none above it.
+pub(crate) fn follows_blank_line(source: &str, offset: usize) -> bool {
+    let above = source[..line_start(source, offset)].strip_suffix('\n');
+    above.is_some_and(|above| {
+        let line = &above[line_start(above, above.len())..];
+        line.chars().all(|c| c.is_whitespace() || c == QUOTE_MARK)
+    })
 }
 
 /// The start of the line byte `offset` of `source` is on.
