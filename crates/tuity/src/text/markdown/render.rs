@@ -1,6 +1,7 @@
 //! Markdown rendered into styled [`Text`] for a transcript block, with list
 //! and quote rows wrapping under their markers.
 
+use std::borrow::Cow;
 use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
@@ -113,6 +114,8 @@ const LABEL_ROLE: Role = Role::Dim;
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct MarkdownOptions {
+    /// The label of framed code whose fence names no language, if any.
+    pub code_label: Option<Cow<'static, str>>,
     /// Whether code blocks are framed: their language in a rule above, a
     /// bar before each row, and [`Role::CodeBlock`] behind the code to the
     /// right edge. A copy holds the code alone. A fence naming a `diff`
@@ -206,6 +209,14 @@ struct Table {
 // ========================================================================
 
 impl MarkdownOptions {
+    /// These options with framed code whose fence names no language
+    /// labelled `label`.
+    #[must_use]
+    pub fn with_code_label(mut self, label: impl Into<Cow<'static, str>>) -> Self {
+        self.code_label = Some(label.into());
+        self
+    }
+
     /// These options with the `#` marks of headings left out.
     #[must_use]
     pub fn without_heading_marks(mut self) -> Self {
@@ -525,7 +536,8 @@ impl<'t> Renderer<'t> {
             }
         };
         let language = self.code_language.take();
-        self.emit_frame_rule(FRAME_TOP, language.as_deref());
+        let label = language.as_deref().or(self.options.code_label.as_deref());
+        self.emit_frame_rule(FRAME_TOP, label);
         self.containers.push(Container::Bar);
         for line in lines {
             let under = band.patch(line.style);
@@ -1266,6 +1278,17 @@ x = 1
             fills,
             [false, false, false, true, true, false, false, false]
         );
+    }
+
+    #[test]
+    fn test_code_label_names_only_frames_without_a_language() {
+        let options = MarkdownOptions::default()
+            .with_framed_code()
+            .with_code_label("code");
+        let source = "```\na\n```\n\n```sh\nb\n```";
+        let text = render_markdown_with(source, 12, &Theme::dark(), &options);
+        let rows = drawn(&text, 12);
+        assert_eq!((&*rows[0], &*rows[4]), ("╭─ code ────", "╭─ sh ──────"));
     }
 
     #[test]

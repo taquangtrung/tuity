@@ -18,6 +18,7 @@
 - Add `with_line_breaks` to `MarkdownOptions` and `MarkdownLog`, to keep line breaks in paragraphs.
 - Add `MarkdownOptions::without_heading_marks`, to hide the `#` marks, and `MarkdownLog::with_options`.
 - Add `MarkdownOptions::with_link_targets`, to show each link's address after its text.
+- Add `MarkdownOptions::with_code_label`, to label framed code that names no language.
 - Add custom roles for heading levels, inline code, and quotes, such as `markdown.heading.1`.
 - Add the roles `Added`, `AddedWord`, `CodeBlock`, `Removed`, and `RemovedWord`.
 - Fix a wide Markdown table breaking its columns: its cells wrap to fit the width.
