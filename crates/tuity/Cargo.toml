@@ -59,6 +59,10 @@ name = "context_menu"
 test = true
 
 [[example]]
+name = "files"
+test = true
+
+[[example]]
 name = "hyperlinks"
 test = true
 

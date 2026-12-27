@@ -126,6 +126,29 @@ assert_eq!(table.state().selected().collect::<Vec<_>>(), [2]);
 
 The rows take the same input as a list's and return the same `ListResponse`. `set_columns` changes the columns between frames.
 
+## Tree
+
+A [`Tree`] shows items inside items, and only what is open is ever asked for. The app implements [`TreeSource`], which knows each item by a number of the app's own: the items inside one, whether one can be opened, the line it shows, and a `version` to change whenever items come, go, or move.
+
+[`FileTree`] is such a source over a folder. It reads each folder the first time it opens, so a large disk costs nothing until it is looked at:
+
+```rust,no_run
+use tuity::ui::WidgetId;
+use tuity::widgets::{FileTree, Tree, TreeSource};
+
+let mut files = FileTree::new("/home");
+let mut tree = Tree::new(WidgetId::new("files"));
+let first = files.children(None)[0];
+tree.set_open(first, true);
+println!("{:?}", files.path(first));
+// Later, to see files that came or went; what is open stays open.
+files.refresh();
+```
+
+Up, Down, and the page keys move as in a list. Right opens an item or steps into it, Left closes it or steps out, and Enter, a double click, or a click on the arrow opens and closes. Enter or a double click on an item that holds no others answers `TreeResponse::Activated` with its number.
+
+The `files` example is a small file browser built from the two.
+
 ## Tabs
 
 [`Tabs`] draws its titles on one row and marks the selected one. Left and Right, or Ctrl+PageUp and Ctrl+PageDown, select the next tab; Home and End select the first and last; a click selects the tab under the pointer. Each reports `TabsResponse::Selected(index)`. When the titles do not fit, they scroll to keep the selected one in sight.
@@ -230,3 +253,6 @@ The list and the table look up their keys in a `Keymap<ListAction>`. Replace it 
 [`ColumnWidth`]: https://docs.rs/tuity/latest/tuity/widgets/enum.ColumnWidth.html
 [`Align`]: https://docs.rs/tuity/latest/tuity/widgets/enum.Align.html
 [`Tabs`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Tabs.html
+[`FileTree`]: https://docs.rs/tuity/latest/tuity/widgets/struct.FileTree.html
+[`Tree`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Tree.html
+[`TreeSource`]: https://docs.rs/tuity/latest/tuity/widgets/trait.TreeSource.html

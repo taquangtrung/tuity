@@ -9,6 +9,7 @@ mod button;
 mod charts;
 mod checkbox;
 mod context_menu;
+mod file_tree;
 mod list;
 mod paragraph;
 mod picker;
@@ -27,6 +28,7 @@ mod text_area;
 mod text_field;
 mod toasts;
 mod transcript;
+mod tree;
 
 pub use actions::{ActivateAction, EditAction, ListAction, ScrollAction};
 pub use block::{Block, Borders};
@@ -34,6 +36,7 @@ pub use button::{Button, ButtonResponse};
 pub use charts::{Bar, BarChart, Sparkline};
 pub use checkbox::{Checkbox, CheckboxResponse};
 pub use context_menu::{ContextMenu, MenuItem, MenuResponse};
+pub use file_tree::FileTree;
 pub use list::{List, ListResponse, ListSource};
 pub use paragraph::Paragraph;
 pub use picker::{Picker, PickerResponse, PickerSource};
@@ -57,3 +60,4 @@ pub use transcript::{
     BlockHit, Granularity, Selection, TextPosition, Transcript, TranscriptResponse,
     TranscriptSource,
 };
+pub use tree::{Tree, TreeResponse, TreeSource};

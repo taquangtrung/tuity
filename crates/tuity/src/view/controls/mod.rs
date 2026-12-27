@@ -26,6 +26,7 @@ mod text_area;
 mod text_field;
 mod toasts;
 mod transcript;
+mod tree;
 
 pub use button::{ButtonControl, button};
 pub use charts::{BarChartControl, SparklineControl, bar_chart, sparkline};
@@ -43,6 +44,7 @@ pub use text_area::{TextAreaControl, TextAreaState, text_area};
 pub use text_field::{TextFieldControl, text_field};
 pub use toasts::{ToastsControl, toasts};
 pub use transcript::{TranscriptControl, transcript};
+pub use tree::{TreeControl, tree};
 
 /// Implements [`Control::draw`](super::Control::draw), `measure`,
 /// `set_focused`, and `about_to_wait` by handing them to the stored

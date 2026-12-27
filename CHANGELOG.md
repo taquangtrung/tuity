@@ -50,6 +50,8 @@
 - Add `Toasts`, notices that leave by themselves, and `toasts` on the view tier.
 - Add `Suggest`, suggestions at the caret, and `suggest` on the view tier's text area.
 - Add `caret`, `caret_cell`, and `replace` to `TextArea` and `TextField`.
+- Add `Tree`, nested items of the app's, and `tree` on the view tier.
+- Add `FileTree`, a folder to show in a `Tree`.
 - Add `Splitter`, a line dragged to size two panes, and `splitter` on the view tier.
 - Add `Sparkline` and `BarChart`, small charts, and `sparkline` and `bar_chart` on the view tier.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.

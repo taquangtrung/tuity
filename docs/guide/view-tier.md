@@ -170,6 +170,10 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `status_line().left(segment).right(segment)` | segments dropped by priority | nothing |
 | `rule(title)` | a line across its row | nothing |
 | `progress(ratio)` | a bar with its percent, or a moving block for `None`; `.label(text)` | nothing |
+| `sparkline(&values)` | a series as columns, the latest at the right edge; `.most(value)` | nothing |
+| `bar_chart(&bars)` | a labelled bar per row; `.most(value)` | nothing |
+| `tree(source)` | nested items of a lent source, or a folder's files | `on_activate(item)`, `on_move(item)` |
+| `splitter(panes)` | the line between two panes, dragged or moved by the arrows | `on_move(cells)` |
 | `toasts(&toasts)` | notices in the corner, above everything, each leaving by itself | nothing |
 
 `text(content)` draws wrapped text.
@@ -193,6 +197,35 @@ To write a control of your own, implement [`Control`]:
 ## Testing
 
 `TreeWindow` runs a view app headless and finds controls by the text they show. See [testing a view app](testing.md#testing-a-view-app).
+
+## Panes the user can size
+
+A `splitter` goes between two elements of a row or column. It reports how many cells it was moved, and the app keeps the size, so it also decides the limits:
+
+```rust
+use tuity::text::Line;
+use tuity::view::controls::splitter;
+use tuity::view::layout::Extent;
+use tuity::view::{App, Element, row, text};
+use tuity::widgets::Panes;
+
+struct Reader {
+    side: u16,
+}
+
+impl App for Reader {
+    fn view(&self) -> Element<'_, Self> {
+        let line = splitter(Panes::SideBySide).on_move(|app: &mut Self, cells| {
+            app.side = app.side.saturating_add_signed(cells).clamp(10, 60);
+        });
+        row([
+            text(Line::raw("contents")).width(Extent::Cells(self.side)),
+            line.into(),
+            text(Line::raw("page")).width(Extent::Flex(1)),
+        ])
+    }
+}
+```
 
 ## Suggestions while typing
 
