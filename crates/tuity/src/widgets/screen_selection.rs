@@ -115,6 +115,12 @@ impl ScreenSelection {
         self.press.is_some()
     }
 
+    /// The first and the last cell selected, in reading order, or `None`
+    /// when none is: for an app that finds the text under them itself.
+    pub fn cells(&self) -> Option<(Point, Point)> {
+        self.covered().map(|span| (span.start, span.end))
+    }
+
     /// The text of `cells` the selection covers, each row's trailing blanks
     /// trimmed; `None` when it covers none.
     pub fn text(&self, cells: &CellBuffer) -> Option<String> {
@@ -133,13 +139,16 @@ impl ScreenSelection {
         (!text.trim().is_empty()).then_some(text)
     }
 
+    /// The cells selected; none after a press that was not dragged.
+    fn covered(&self) -> Option<CellSpan> {
+        self.span
+            .filter(|span| self.granularity != Granularity::Cell || self.press != Some(*span))
+    }
+
     /// The part of each row the selection covers, top to bottom.
     fn rows(&self) -> impl Iterator<Item = Rect> + use<> {
         let area = self.area;
-        let span = self
-            .span
-            .filter(|span| self.granularity != Granularity::Cell || self.press != Some(*span));
-        span.into_iter().flat_map(move |span| {
+        self.covered().into_iter().flat_map(move |span| {
             (span.start.y..=span.end.y).map(move |y| {
                 let from = match y == span.start.y {
                     true => span.start.x,
@@ -414,6 +423,8 @@ mod tests {
         window.drag(Point::new(5, 0), Point::new(4, 2));
         window.drag(Point::new(4, 2), Point::new(5, 0));
         assert_eq!(window.app().copied, ["two\nthree\nfour"; 2]);
+        let ends = (Point::new(5, 0), Point::new(4, 2));
+        assert_eq!(window.app().selection.cells(), Some(ends));
         assert!(is_marked(&window, 5, 0) && is_marked(&window, 1, 1));
         assert!(!is_marked(&window, 4, 0) && !is_marked(&window, 0, 1));
         assert!(is_marked(&window, 4, 2), "on the overlay too");
@@ -424,7 +435,9 @@ mod tests {
     fn test_click_selects_nothing_and_drops_the_selection() {
         let mut window = window(&["|one two", "|three"]);
         window.drag(Point::new(1, 0), Point::new(3, 0));
-        window.click(Point::new(6, 1));
+        window.send_input(button(6, 1, true));
+        assert_eq!(window.app().selection.cells(), None, "pressed, not dragged");
+        window.send_input(button(6, 1, false));
         assert_eq!(window.app().copied, ["one"]);
         assert!(!is_marked(&window, 1, 0) && !is_marked(&window, 6, 1));
     }
