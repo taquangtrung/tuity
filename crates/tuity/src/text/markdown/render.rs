@@ -1255,6 +1255,28 @@ x = 1
     }
 
     #[test]
+    fn test_chat_options_keep_a_reply_as_its_lines_were_written() {
+        let source =
+            "Two steps:\n1. read\n3. write\n\nRun:\n\n    ls -l\n    pwd\n\nDone.\n---\nNext";
+        let text = render_markdown_with(source, 12, &Theme::dark(), &MarkdownOptions::chat());
+        let expected = [
+            "Two steps:",
+            "1. read",
+            "3. write",
+            "",
+            "Run:",
+            "",
+            "    ls -l",
+            "    pwd",
+            "",
+            "Done.",
+            &"─".repeat(12),
+            "Next",
+        ];
+        assert_eq!(drawn(&text, 12), expected);
+    }
+
+    #[test]
     fn test_link_text_carries_its_url() {
         let span = span_of("see [docs](https://a.example)", "docs");
         assert_eq!(span.link.as_deref(), Some("https://a.example"));

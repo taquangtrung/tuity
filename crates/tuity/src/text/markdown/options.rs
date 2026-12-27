@@ -56,6 +56,19 @@ pub struct MarkdownOptions {
 // ========================================================================
 
 impl MarkdownOptions {
+    /// Options for what a chat model writes, line by line as it means it:
+    /// line breaks, blank lines, and list numbers are kept, dashes under a
+    /// line are a rule, only fences make code, and code is framed.
+    pub fn chat() -> Self {
+        Self::default()
+            .with_dashes_as_rules()
+            .with_framed_code()
+            .with_line_breaks()
+            .with_source_numbers()
+            .with_source_spacing()
+            .without_indented_code()
+    }
+
     /// These options with framed code whose fence names no language
     /// labelled `label`.
     #[must_use]
