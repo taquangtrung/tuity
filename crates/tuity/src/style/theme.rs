@@ -30,8 +30,10 @@ const RED: Color = Color::Indexed(1);
 const GREEN: Color = Color::Indexed(2);
 const YELLOW: Color = Color::Indexed(3);
 const BLUE: Color = Color::Indexed(4);
+const MAGENTA: Color = Color::Indexed(5);
 const CYAN: Color = Color::Indexed(6);
 const GREY: Color = Color::Indexed(8);
+const BRIGHT_BLUE: Color = Color::Indexed(12);
 const DARK_SELECTION: Color = Color::Indexed(238);
 const LIGHT_SELECTION: Color = Color::Indexed(252);
 
@@ -47,6 +49,18 @@ const LIGHT_ADDED_WORD: Color = Color::Indexed(157);
 const LIGHT_CODE: Color = Color::Indexed(255);
 const LIGHT_REMOVED: Color = Color::Indexed(224);
 const LIGHT_REMOVED_WORD: Color = Color::Indexed(217);
+
+/// The styles of highlight names no role tells apart from their neighbours.
+const DARK_SYNTAX: &[(&str, Style)] = &[
+    ("attribute", Style::new().fg(BRIGHT_BLUE)),
+    ("constant", Style::new().fg(MAGENTA)),
+    ("property", Style::new().fg(BRIGHT_BLUE)),
+];
+const LIGHT_SYNTAX: &[(&str, Style)] = &[
+    ("attribute", Style::new().fg(CYAN)),
+    ("constant", Style::new().fg(MAGENTA)),
+    ("property", Style::new().fg(CYAN)),
+];
 
 // ========================================================================
 // Data Structures
@@ -64,6 +78,8 @@ pub struct Theme {
     spinner: SpinnerFrames,
     /// The style of each role.
     styles: RoleStyles,
+    /// The preset's style of some highlight names, under the app's own.
+    syntax: &'static [(&'static str, Style)],
 }
 
 /// The frames of a spinner, borrowed from a preset or owned.
@@ -187,6 +203,7 @@ impl Theme {
                 title: Style::new().with(Attributes::BOLD),
                 warning: Style::new().fg(YELLOW),
             },
+            syntax: DARK_SYNTAX,
         }
     }
 
@@ -215,6 +232,7 @@ impl Theme {
                 title: Style::new().with(Attributes::BOLD),
                 warning: Style::new().fg(YELLOW),
             },
+            syntax: LIGHT_SYNTAX,
         }
     }
 
@@ -251,10 +269,12 @@ impl Theme {
         self
     }
 
-    /// This theme with `styles` for every role.
+    /// This theme with `styles` for every role. Highlighted code then draws
+    /// in these roles alone, without the preset's own colours.
     #[must_use]
     pub fn with_styles(mut self, styles: RoleStyles) -> Self {
         self.styles = styles;
+        self.syntax = &[];
         self
     }
 
@@ -272,6 +292,23 @@ impl Theme {
     /// for a part that falls back to a style of its own choosing.
     pub fn custom_style(&self, name: &str) -> Option<Style> {
         self.custom.get(name).copied()
+    }
+
+    /// The custom roles set whose names start with `prefix`, without it.
+    #[cfg(feature = "syntax-core")]
+    pub(crate) fn custom_styles_under(
+        &self,
+        prefix: &'static str,
+    ) -> impl Iterator<Item = (&'static str, Style)> {
+        let roles = self.custom.iter();
+        roles.filter_map(move |(name, style)| Some((name.strip_prefix(prefix)?, *style)))
+    }
+
+    /// The preset's style of the highlight `name`, if it has one.
+    #[cfg(feature = "syntax-core")]
+    pub(crate) fn preset_syntax_style(&self, name: &str) -> Option<Style> {
+        let (_, style) = self.syntax.iter().find(|(known, _)| *known == name)?;
+        Some(*style)
     }
 }
 

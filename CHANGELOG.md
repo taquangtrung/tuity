@@ -23,6 +23,9 @@
 - Add `Transcript::set_covered_rows`, to reveal blocks and matches clear of a line drawn over the view.
 - Add `MarkdownOptions::with_square_corners`, for square code frames.
 - Add the custom roles `syntax.operator` and `syntax.punctuation`.
+- Add `SyntaxHighlighter::render` and `language_of`, to highlight code outside Markdown.
+- Style every highlight name with its own custom role, such as `syntax.property` or `syntax.markup.bold`.
+- Tell constants, numbers, escapes, and properties apart in highlighted code.
 - Add `MarkdownOptions::with_source_spacing`, to space blocks as the source does.
 - Add `MarkdownOptions::with_source_numbers`, to show list numbers as written.
 - Add `MarkdownOptions::without_indented_code`, to read indented blocks as text.

@@ -1,43 +1,62 @@
 //! Code highlighted by its language, with TextMate grammars, those bundled
-//! with `syntactic` or an app's own, for Markdown code blocks.
+//! with `syntactic` or an app's own.
 
 use std::collections::HashMap;
-use std::fmt;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
+use std::{fmt, iter};
 
 use thiserror::Error;
 
-use syntactic::{Highlighter, Languages, Registry, Token, TokenizedText, Tokenizer};
+use syntactic::{
+    HIGHLIGHT_NAMES, Highlighter, Languages, Registry, Token, TokenizedText, Tokenizer,
+};
 
 use super::sanitize::{SanitizeOptions, sanitize_from};
-use super::styled::Span;
-use crate::style::{Role, Style, Theme};
+use super::styled::{Line, Span, Text};
+use crate::style::{Attributes, Role, Style, Theme};
 
 // ========================================================================
 // Constants
 // ========================================================================
 
-/// The styles code is highlighted in: each highlight name, the custom role
-/// a theme overrides it with, and the role drawn when the theme does not,
-/// if any.
-/// A name styles its dotted children too, as `keyword` does
-/// `keyword.control`; a token no name matches stays in the code's style.
-const SYNTAX_STYLES: [SyntaxStyle; 15] = [
-    SyntaxStyle::new("comment", "syntax.comment", Some(Role::Dim)),
-    SyntaxStyle::new("constant", "syntax.constant", Some(Role::Warning)),
-    SyntaxStyle::new("diff.minus", "syntax.diff.minus", Some(Role::Error)),
-    SyntaxStyle::new("diff.plus", "syntax.diff.plus", Some(Role::Success)),
-    SyntaxStyle::new("escape", "syntax.escape", Some(Role::Warning)),
-    SyntaxStyle::new("function", "syntax.function", Some(Role::Info)),
-    SyntaxStyle::new("keyword", "syntax.keyword", Some(Role::Accent)),
-    SyntaxStyle::new("markup.heading", "syntax.markup.heading", Some(Role::Title)),
-    SyntaxStyle::new("markup.link", "syntax.markup.link", Some(Role::Link)),
-    SyntaxStyle::new("number", "syntax.number", Some(Role::Warning)),
-    SyntaxStyle::new("operator", "syntax.operator", None),
-    SyntaxStyle::new("punctuation", "syntax.punctuation", None),
-    SyntaxStyle::new("string", "syntax.string", Some(Role::Success)),
-    SyntaxStyle::new("tag", "syntax.tag", Some(Role::Info)),
-    SyntaxStyle::new("type", "syntax.type", Some(Role::Title)),
+/// What a custom role that styles a highlight name starts with.
+const ROLE_PREFIX: &str = "syntax.";
+
+/// The style of each highlight name a theme sets no style for. A name takes
+/// its longest dotted prefix here, as `keyword.control` does `keyword`; one
+/// with none, as `variable`, is drawn as the code around it.
+const DEFAULT_STYLES: [(&str, DefaultStyle); 21] = [
+    ("comment", DefaultStyle::Role(Role::Dim)),
+    ("constant", DefaultStyle::Role(Role::Warning)),
+    ("diff.delta", DefaultStyle::Role(Role::Warning)),
+    ("diff.minus", DefaultStyle::Role(Role::Error)),
+    ("diff.plus", DefaultStyle::Role(Role::Success)),
+    ("escape", DefaultStyle::Role(Role::Info)),
+    ("function", DefaultStyle::Role(Role::Info)),
+    ("keyword", DefaultStyle::Role(Role::Accent)),
+    ("markup.bold", DefaultStyle::Attributes(Attributes::BOLD)),
+    ("markup.heading", DefaultStyle::Role(Role::Title)),
+    (
+        "markup.italic",
+        DefaultStyle::Attributes(Attributes::ITALIC),
+    ),
+    ("markup.link", DefaultStyle::Role(Role::Link)),
+    ("markup.list", DefaultStyle::Role(Role::Accent)),
+    ("markup.quote", DefaultStyle::Role(Role::Dim)),
+    ("markup.raw", DefaultStyle::Role(Role::Info)),
+    (
+        "markup.strikethrough",
+        DefaultStyle::Attributes(Attributes::STRIKE),
+    ),
+    ("number", DefaultStyle::Role(Role::Warning)),
+    ("string", DefaultStyle::Role(Role::Success)),
+    ("tag", DefaultStyle::Role(Role::Info)),
+    ("type", DefaultStyle::Role(Role::Title)),
+    (
+        "variable.parameter",
+        DefaultStyle::Attributes(Attributes::ITALIC),
+    ),
 ];
 
 /// The highlighted blocks kept for reuse: enough for every code block on
@@ -57,7 +76,7 @@ const KEPT_BLOCKS: usize = 16;
 /// first that changed, so a streamed token costs about the same in a long
 /// block as in a short one.
 pub struct SyntaxHighlighter {
-    /// Resolves tokens' scopes to an index into [`SYNTAX_STYLES`].
+    /// Resolves tokens' scopes to an index into [`HIGHLIGHT_NAMES`].
     highlighter: Highlighter,
     /// The languages, to find a grammar's scope from a fence's language.
     languages: Languages,
@@ -94,23 +113,21 @@ struct HighlightedBlock {
     base: Style,
     /// The grammar scope.
     scope: String,
-    /// Each line's spans, top first.
+    /// The spans of its leading lines, as many as were asked for.
     spans: Vec<Vec<Span>>,
-    /// The style of each of [`SYNTAX_STYLES`].
+    /// The style of each of [`HIGHLIGHT_NAMES`].
     styles: Vec<Style>,
     /// The lines with their tokens, re-tokenized only where they changed.
     text: TokenizedText,
 }
 
-/// How one highlight name is styled.
-struct SyntaxStyle {
-    /// The role drawn when the theme does not set [`SyntaxStyle::role`], or
-    /// `None` for the code's own style.
-    fallback: Option<Role>,
-    /// The highlight name.
-    name: &'static str,
-    /// The custom role a theme sets the name's style with.
-    role: &'static str,
+/// How a highlight name is drawn when the theme sets no style for it.
+#[derive(Clone, Copy)]
+enum DefaultStyle {
+    /// In the code's own colours, with attributes added.
+    Attributes(Attributes),
+    /// As a role.
+    Role(Role),
 }
 
 // ========================================================================
@@ -148,13 +165,43 @@ impl SyntaxHighlighter {
 
     /// A highlighter with the grammars of `registry`.
     fn with_registry(registry: Registry) -> Self {
-        let names: Vec<&str> = SYNTAX_STYLES.iter().map(|style| style.name).collect();
         Self {
-            highlighter: Highlighter::new(&names),
+            highlighter: Highlighter::new(HIGHLIGHT_NAMES),
             languages: Languages::builtin(),
             registry,
             kept: Mutex::new(Kept::default()),
         }
+    }
+
+    /// `code`, written in `language` (an id, alias, or file extension), in
+    /// `theme`'s styles, a line of text per line of code; plain when no
+    /// grammar knows the language. Tabs are expanded and control characters
+    /// made visible.
+    pub fn render(&self, code: &str, language: &str, theme: &Theme) -> Text {
+        let code = code.strip_suffix('\n').unwrap_or(code);
+        let lines: Vec<&str> = code.split('\n').collect();
+        let spans = self
+            .highlight(language, &lines, Style::new(), theme)
+            .unwrap_or_else(|| {
+                let options = SanitizeOptions::default();
+                let clean = |line: &&str| sanitize_from(line, 0, options).0.into_owned();
+                let plain = lines.iter().map(|line| vec![Span::raw(clean(line))]);
+                plain.collect()
+            });
+        let text = theme.style(Role::Text);
+        let lines = spans.into_iter().map(|spans| {
+            let spans = spans.into_iter().filter(|span| !span.content.is_empty());
+            Line::new(spans.collect()).with_style(text)
+        });
+        Text::new(lines.collect())
+    }
+
+    /// The language of the file at `path`, told from its name, as
+    /// [`SyntaxHighlighter::render`] takes it; `None` for a file of no
+    /// language known.
+    pub fn language_of(&self, path: impl AsRef<Path>) -> Option<&str> {
+        let language = self.languages.detect(path, "")?;
+        Some(language.id.as_str())
     }
 
     /// The spans of each line of `code` written in `language`, in `base`
@@ -167,10 +214,32 @@ impl SyntaxHighlighter {
         base: Style,
         theme: &Theme,
     ) -> Option<Vec<Vec<Span>>> {
+        self.with_block(language, code, base, theme, |block| {
+            for index in block.spans.len()..block.text.len() {
+                let (line, tokens) = (block.text.text(index), block.text.tokens(index));
+                let spans = self.line_spans(line, tokens, base, &block.styles);
+                block.spans.push(spans);
+            }
+            block.spans.clone()
+        })
+    }
+
+    /// What `read` makes of `code` written in `language` and tokenized,
+    /// from the block kept that shares most with it; `None` when no grammar
+    /// knows `language`.
+    fn with_block<T>(
+        &self,
+        language: &str,
+        code: &[&str],
+        base: Style,
+        theme: &Theme,
+        read: impl FnOnce(&mut HighlightedBlock) -> T,
+    ) -> Option<T> {
         let scope = self.scope(language)?;
-        let styles: Vec<Style> = SYNTAX_STYLES
+        let custom: Vec<(&str, Style)> = theme.custom_styles_under(ROLE_PREFIX).collect();
+        let styles: Vec<Style> = HIGHLIGHT_NAMES
             .iter()
-            .map(|style| base.patch(style.style(theme)))
+            .map(|name| base.patch(name_style(name, &custom, theme)))
             .collect();
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         let Kept { blocks, tokenizers } = &mut *kept;
@@ -181,17 +250,12 @@ impl SyntaxHighlighter {
         let mut block = take_block(blocks, scope, base, styles, code);
         let changed = block.text.update(tokenizer, code.iter().copied());
         block.spans.truncate(changed);
-        for index in changed..block.text.len() {
-            let (line, tokens) = (block.text.text(index), block.text.tokens(index));
-            let spans = self.line_spans(line, tokens, base, &block.styles);
-            block.spans.push(spans);
-        }
-        let spans = block.spans.clone();
+        let result = read(&mut block);
         blocks.push(block);
         if blocks.len() > KEPT_BLOCKS {
             blocks.remove(0);
         }
-        Some(spans)
+        Some(result)
     }
 
     /// The spans of `line` cut at its `tokens`, each in its highlight
@@ -204,13 +268,15 @@ impl SyntaxHighlighter {
             .map(|token| {
                 let (clean, end) = sanitize_from(&line[token.start..token.end], column, options);
                 column = end;
-                let style = self
-                    .highlighter
-                    .highlight(&token.scopes)
-                    .map_or(base, |index| styles[index]);
-                Span::styled(clean.into_owned(), style)
+                Span::styled(clean.into_owned(), self.token_style(token, base, styles))
             })
             .collect()
+    }
+
+    /// The style of `token`: its highlight name's of `styles`, or `base`.
+    fn token_style(&self, token: &Token, base: Style, styles: &[Style]) -> Style {
+        let name = self.highlighter.highlight(&token.scopes);
+        name.map_or(base, |index| styles[index])
     }
 
     /// Forgets the blocks kept, so the next call highlights from scratch.
@@ -243,33 +309,34 @@ impl fmt::Debug for SyntaxHighlighter {
     }
 }
 
-// ========================================================================
-// SyntaxStyle Implementations
-// ========================================================================
-
-impl SyntaxStyle {
-    /// The highlight `name`, set by the custom `role`, else in `fallback`.
-    const fn new(name: &'static str, role: &'static str, fallback: Option<Role>) -> Self {
-        Self {
-            fallback,
-            name,
-            role,
-        }
-    }
-
-    /// The style `theme` lays over the code's own for the name.
-    fn style(&self, theme: &Theme) -> Style {
-        let fallback = || self.fallback.map(|role| theme.style(role));
-        theme
-            .custom_style(self.role)
-            .or_else(fallback)
-            .unwrap_or_default()
-    }
-}
-
-// ========================================================================
 // Functions
 // ========================================================================
+
+/// The style of the highlight `name`: what the app set for it or its longest
+/// prefix, in `custom`, else `theme`'s preset, else the default.
+fn name_style(name: &str, custom: &[(&str, Style)], theme: &Theme) -> Style {
+    let prefixes = || {
+        iter::successors(Some(name), |name| {
+            name.rsplit_once('.').map(|(prefix, _)| prefix)
+        })
+    };
+    let set = |name: &str| {
+        let (_, style) = custom.iter().find(|(known, _)| *known == name)?;
+        Some(*style)
+    };
+    let default = |name: &str| {
+        let (_, style) = DEFAULT_STYLES.iter().find(|(known, _)| *known == name)?;
+        Some(match style {
+            DefaultStyle::Attributes(attributes) => Style::new().with(*attributes),
+            DefaultStyle::Role(role) => theme.style(*role),
+        })
+    };
+    prefixes()
+        .find_map(set)
+        .or_else(|| prefixes().find_map(|name| theme.preset_syntax_style(name)))
+        .or_else(|| prefixes().find_map(default))
+        .unwrap_or_default()
+}
 
 /// The kept block of `blocks` sharing the most leading lines with `code`,
 /// taken out, when one was highlighted with the same `scope`, `base`, and
@@ -402,6 +469,72 @@ mod tests {
             .with_style(Role::Custom("syntax.punctuation"), color(2));
         assert_eq!(style_of(source, "=", &theme), color(1));
         assert_eq!(style_of(source, "(", &theme), color(2));
+    }
+
+    #[test]
+    fn test_a_name_takes_the_nearest_style_the_app_set_before_any_default() {
+        let color = |index| Style::new().fg(Color::Indexed(index));
+        let source = "```rust\nfn f(x: u8) { let y = 1; if x {} }\n```";
+        let theme = Theme::dark()
+            .with_style(Role::Custom("syntax.keyword"), color(1))
+            .with_style(Role::Custom("syntax.keyword.control"), color(2))
+            .with_style(Role::Custom("syntax.variable"), color(3));
+        assert_eq!(style_of(source, "fn", &theme), color(1));
+        assert_eq!(style_of(source, "if", &theme), color(2));
+        assert_eq!(style_of(source, "y", &theme), color(3));
+    }
+
+    #[test]
+    fn test_numbers_constants_escapes_and_properties_differ() {
+        let theme = Theme::dark();
+        let source = "```js\nlet a = { key: true, n: 7, s: \"\\n\" };\n```";
+        let styles = ["key", "true", "7", "\\n"].map(|part| style_of(source, part, &theme));
+        for (index, style) in styles.iter().enumerate() {
+            assert!(!styles[..index].contains(style), "{styles:?}");
+        }
+    }
+
+    #[test]
+    fn test_a_python_member_does_not_look_like_a_number() {
+        let theme = Theme::dark();
+        let source = "```python\nx = i.cost * 2\n```";
+        assert_ne!(
+            style_of(source, "cost", &theme),
+            style_of(source, "2", &theme)
+        );
+    }
+
+    #[test]
+    fn test_markdown_source_shows_its_emphasis_quotes_and_lists() {
+        let theme = Theme::dark();
+        let text = HIGHLIGHTER.render("**b** *i*\n> q\n- item", "markdown", &theme);
+        let style = |content: &str| {
+            let mut spans = text.lines.iter().flat_map(|line| &line.spans);
+            let span = spans.find(|span| span.content.contains(content));
+            span.unwrap_or_else(|| panic!("no {content} in {text:?}"))
+                .style
+        };
+        assert_eq!(style("b"), Style::new().with(Attributes::BOLD));
+        assert_eq!(style("i"), Style::new().with(Attributes::ITALIC));
+        assert_eq!(style("q"), theme.style(Role::Dim));
+        assert_eq!(style("-"), theme.style(Role::Accent));
+    }
+
+    #[test]
+    fn test_render_keeps_every_line_and_draws_an_unknown_language_plain() {
+        let theme = Theme::dark();
+        let text = HIGHLIGHTER.render("fn f() {\n\n\tx\n}\n", "rs", &theme);
+        assert_eq!(text.plain(), "fn f() {\n\n    x\n}");
+        assert_eq!(text.lines[0].spans[0].style, theme.style(Role::Accent));
+        let plain = HIGHLIGHTER.render("fn f", "nosuchlang", &theme);
+        assert_eq!(plain.lines[0].spans, [Span::raw("fn f")]);
+    }
+
+    #[test]
+    fn test_a_file_s_language_is_told_from_its_name() {
+        assert_eq!(HIGHLIGHTER.language_of("src/main.rs"), Some("rust"));
+        assert_eq!(HIGHLIGHTER.language_of("a/Makefile"), Some("makefile"));
+        assert_eq!(HIGHLIGHTER.language_of("notes.nosuch"), None);
     }
 
     #[test]
