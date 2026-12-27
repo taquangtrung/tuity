@@ -32,6 +32,7 @@
 - Add `MarkdownOptions::with_source_numbers`, to show list numbers as written.
 - Add `MarkdownOptions::without_indented_code`, to read indented blocks as text.
 - Add `MarkdownOptions::with_dashes_as_rules`, to read `---` under text as a rule.
+- Read math between `\(` and `\)` and between `\[` and `\]`.
 - Add `MarkdownBlocks::render`, and link `[docs][1]` in a `MarkdownLog` to an address defined in a later block.
 - Speed up searching a transcript for a text it does not hold, most of all while the text is typed.
 - Speed up typing into highlighted text and rendering highlighted diffs.

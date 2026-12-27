@@ -1,6 +1,7 @@
 //! Markdown rendered into styled [`Text`] for a transcript block, with list
 //! and quote rows wrapping under their markers.
 
+use std::borrow::Cow;
 use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use super::parts::{
     CODE_ROLE, FRAME_PART, HEADING_ROLE, RULE, RULE_ROLE, part_style, spans_width, trim_end,
 };
 use super::table::Table;
+use super::tex_marks::{DISPLAY_MARK, INLINE_MARK, with_dollars};
 use crate::style::{Attributes, Role, Style, Theme};
 use crate::text::sanitize::{SanitizeOptions, sanitize};
 #[cfg(feature = "syntax-core")]
@@ -212,7 +214,11 @@ impl<'t> Renderer<'t> {
             Event::Start(tag) => self.open(tag, range),
             Event::End(tag) => self.close(tag),
             Event::Text(text) => self.push_text(&text),
-            Event::DisplayMath(tex) => self.push_math(&tex, range, true),
+            Event::DisplayMath(tex) => {
+                // `\(` is read as `$$` is, though it marks inline math.
+                let is_inline = self.source[range.start..].starts_with(INLINE_MARK);
+                self.push_math(&tex, range, !is_inline);
+            }
             Event::InlineMath(tex) => self.push_math(&tex, range, false),
             // A break after math on lines of its own is that of the line.
             Event::SoftBreak if self.inline.is_empty() => {}
@@ -578,11 +584,13 @@ impl<'t> Renderer<'t> {
         self.inline.push(span);
     }
 
-    /// Adds the math `tex`, read with its `$` marks from the bytes `range`, to
+    /// Adds the math `tex`, read with its marks from the bytes `range`, to
     /// the inline run or, when `on_own_lines`, below it; as written when the
-    /// marks are those of prices or variables.
+    /// marks are `$`, those of prices or variables.
     fn push_math(&mut self, tex: &str, range: &Range<usize>, on_own_lines: bool) {
-        if !stands_alone(self.source, range) {
+        let marked = &self.source[range.start..];
+        let is_marked = marked.starts_with(INLINE_MARK) || marked.starts_with(DISPLAY_MARK);
+        if !is_marked && !stands_alone(self.source, range) {
             let style = self.style();
             self.push_span(&self.source[range.clone()], style);
             return;
@@ -840,11 +848,14 @@ fn parser<'s>(
 
 /// The source of `renderer` read as Markdown and rendered.
 fn render(mut renderer: Renderer<'_>) -> Text {
-    let extensions = match renderer.options.renders_math {
-        true => EXTENSIONS.union(Options::ENABLE_MATH),
-        false => EXTENSIONS,
+    let (source, extensions) = match renderer.options.renders_math {
+        true => {
+            let extensions = EXTENSIONS.union(Options::ENABLE_MATH);
+            (with_dollars(renderer.source, extensions), extensions)
+        }
+        false => (Cow::Borrowed(renderer.source), EXTENSIONS),
     };
-    let events = parser(renderer.source, extensions, renderer.blocks).into_offset_iter();
+    let events = parser(&source, extensions, renderer.blocks).into_offset_iter();
     for (event, range) in events {
         renderer.apply(event, &range);
     }
@@ -1401,6 +1412,12 @@ x = 1
             assert_eq!(shown(written), [written]);
         }
         assert_eq!(rows("so $x^2$", 40), ["so $x^2$"], "unless asked for");
+        assert_eq!(shown(r"so \( x^2 \)n, \[1\]"), ["so x²n, [1]"]);
+        assert_eq!(
+            shown("> so\n> \\[\n> x^2\n> \\]\n> then"),
+            ["│ so", "│   x²", "│ then"]
+        );
+        assert_eq!(shown("|a|\n|-|\n|\\(x^2\\)|"), ["a", "──", "x²"]);
         let source = "- so\n  $$\n  a \\\\\n  b\n  $$\n  then";
         assert_eq!(shown(source), ["• so", "    a", "    b", "  then"]);
         assert_eq!(shown("|a|\n|-|\n|$$x$$|"), ["a", "─", "x"]);

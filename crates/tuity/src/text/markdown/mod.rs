@@ -9,6 +9,7 @@ mod options;
 mod parts;
 mod render;
 mod table;
+mod tex_marks;
 
 use pulldown_cmark::Options;
 

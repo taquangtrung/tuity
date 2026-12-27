@@ -44,8 +44,8 @@ pub struct MarkdownOptions {
     /// Whether blocks are apart by a blank line only where the source has
     /// one, rather than always.
     pub keeps_source_spacing: bool,
-    /// Whether TeX math between `$` or `$$` is shown in plain characters, as
-    /// `x²`, rather than as written. A `$` beside a word or a number on its
+    /// Whether TeX math between `$` or `$$`, `\(` and `\)`, or `\[` and `\]`
+    /// is shown in plain characters, as `x²`, rather than as written. A `$` beside a word or a number on its
     /// outer side is a price or a variable, not math.
     pub renders_math: bool,
     /// Whether a link's address follows its text, for terminals that cannot
