@@ -30,6 +30,10 @@ name = "replay"
 harness = false
 
 [[bench]]
+name = "screen"
+harness = false
+
+[[bench]]
 name = "transcript_search"
 harness = false
 
