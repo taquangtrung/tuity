@@ -4,10 +4,11 @@
 //!
 //! Up and Down move the cursor, PageUp and PageDown move it a page, Home
 //! and End move it to the first and last row, and Enter activates the row
-//! under it; [`List::keymap`] binds other keys or sequences. A click puts the cursor on a row, a double click activates
-//! it, and the wheel scrolls. With [`List::multi_select`] on, Space and
-//! Ctrl+click toggle a row, and Shift with the movement keys or a click
-//! selects every row from where the range started.
+//! under it; [`List::keymap`] binds other keys or sequences. A click puts
+//! the cursor on a row, a double click activates it, and the wheel scrolls.
+//! With [`List::multi_select`] on, Space and Ctrl+click toggle a row, and
+//! Shift with the movement keys or a click selects every row from where the
+//! range started.
 
 use std::sync::{Arc, LazyLock};
 

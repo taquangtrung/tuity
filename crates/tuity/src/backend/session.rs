@@ -29,10 +29,10 @@ use super::error::TerminalError;
 const ALT_SCREEN_ON: &[u8] = b"\x1b[?1049h";
 
 /// Saves the window title on the terminal's title stack.
-const TITLE_PUSH: &[u8] = b"[22;0t";
+const TITLE_PUSH: &[u8] = b"\x1b[22;0t";
 
 /// Restores the window title saved last.
-const TITLE_POP: &[u8] = b"[23;0t";
+const TITLE_POP: &[u8] = b"\x1b[23;0t";
 
 /// Switches back to the main screen.
 const ALT_SCREEN_OFF: &[u8] = b"\x1b[?1049l";
