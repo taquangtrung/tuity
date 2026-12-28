@@ -183,6 +183,10 @@ impl<W: Write> Surface for InlineScreen<W> {
         &self.front
     }
 
+    fn color_depth(&self) -> ColorDepth {
+        self.depth
+    }
+
     fn size(&self) -> Size {
         self.size
     }

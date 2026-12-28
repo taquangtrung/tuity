@@ -94,6 +94,10 @@ let theme = Theme::for_background(TerminalTraits::probe().background);
 
 A terminal that does not say counts as dark. `probe` waits at most a second, and only for the rare terminal that answers nothing at all.
 
+## Terminals without colour
+
+When the user sets `NO_COLOR`, or `TERM` is `dumb`, the app is drawn in its theme without the colours, as [`Theme::without_color`] makes it. Selected text is reversed, errors and warnings are bold, and changed words in a diff are underlined. Attributes a theme sets itself are kept, so give a custom role one if only its colour sets it apart.
+
 ## Themes in files
 
 [`Theme::parse`] reads a theme from text, so an app can be restyled without building it again. Each line is `name = "value"`:
@@ -114,6 +118,7 @@ A style is a text colour, `on` and a background, and any of `bold`, `dim`, `ital
 
 [`RoleStyles`]: https://docs.rs/tuity/latest/tuity/style/struct.RoleStyles.html
 [`Theme::named`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.named
+[`Theme::without_color`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.without_color
 [`Theme::parse`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.parse
 
 ## Pictures

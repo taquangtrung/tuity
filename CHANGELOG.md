@@ -68,6 +68,7 @@
 - Add `App::button`, for mouse buttons no element used, and `Control::dismissed`, for a popover closed by a press outside.
 - Add `right_click` to `TestWindow` and `TreeWindow`.
 - Add `set_items` and `set_keymap` to `ContextMenu`, and `set_root` and `with_only_folders` to `FileTree`.
+- Draw without colours when `NO_COLOR` is set or `TERM` is `dumb`: `ColorDepth::Monochrome`, `Theme::without_color`.
 - Add `Column::sortable`, `Table::set_sort`, and `sort` and `on_sort` on the view tier, to sort a table by its titles.
 - Add `TranscriptSource::fold_lines`, to fold long blocks until clicked, and `Transcript::set_unfolded`.
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.

@@ -6,6 +6,7 @@ use std::io::Write;
 
 use crate::cell::CellBuffer;
 use crate::geometry::Size;
+use crate::style::ColorDepth;
 
 use super::error::TerminalError;
 
@@ -29,6 +30,11 @@ pub trait Surface {
 
     /// The last frame written: what the terminal shows of the live area.
     fn last_frame(&self) -> &CellBuffer;
+
+    /// How many colours the terminal shows.
+    fn color_depth(&self) -> ColorDepth {
+        ColorDepth::TrueColor
+    }
 
     /// The terminal's size in cells.
     fn size(&self) -> Size;

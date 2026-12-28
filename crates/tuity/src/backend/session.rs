@@ -9,6 +9,7 @@
 //! without a terminal.
 
 use std::env;
+use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::panic;
 use std::sync::{Mutex, MutexGuard, Once};
@@ -74,6 +75,9 @@ const CURSOR_RESTORE: &[u8] = b"\x1b[0 q\x1b[?25h";
 
 /// Resets every SGR attribute.
 const SGR_RESET: &[u8] = b"\x1b[0m";
+
+/// The `TERM` of a terminal that shows no colours.
+const TERM_DUMB: &str = "dumb";
 
 /// What restoring the open session undoes, or `None` when none is open.
 /// The panic hook and [`Drop`] both restore through it, whichever is first.
@@ -311,8 +315,16 @@ impl Drop for TerminalSession {
 // Functions
 // ========================================================================
 
-/// The colour depth the environment's `COLORTERM` and `TERM` announce.
-fn detect_color_depth(colorterm: Option<&str>, term: Option<&str>) -> ColorDepth {
+/// The colour depth the environment's `NO_COLOR`, `COLORTERM`, and `TERM`
+/// announce. An empty `NO_COLOR` counts as unset (<https://no-color.org>).
+fn detect_color_depth(
+    no_color: Option<&OsStr>,
+    colorterm: Option<&str>,
+    term: Option<&str>,
+) -> ColorDepth {
+    if no_color.is_some_and(|value| !value.is_empty()) || term == Some(TERM_DUMB) {
+        return ColorDepth::Monochrome;
+    }
     let colorterm = colorterm.unwrap_or_default().to_ascii_lowercase();
     if colorterm == "truecolor" || colorterm == "24bit" {
         return ColorDepth::TrueColor;
@@ -327,11 +339,13 @@ fn detect_color_depth(colorterm: Option<&str>, term: Option<&str>) -> ColorDepth
     ColorDepth::Ansi16
 }
 
-/// The colour depth this process's environment announces.
+/// The colour depth this process's environment announces; none when the
+/// user set `NO_COLOR`.
 pub fn color_depth_from_env() -> ColorDepth {
     let colorterm = env::var("COLORTERM").ok();
     let term = env::var("TERM").ok();
-    detect_color_depth(colorterm.as_deref(), term.as_deref())
+    let no_color = env::var_os("NO_COLOR");
+    detect_color_depth(no_color.as_deref(), colorterm.as_deref(), term.as_deref())
 }
 
 /// The bytes that turn on the features of `options`.
@@ -703,15 +717,24 @@ mod tests {
             (None, Some("xterm-256color"), ColorDepth::Indexed256),
             (Some(""), Some("screen-256color"), ColorDepth::Indexed256),
             (None, Some("xterm"), ColorDepth::Ansi16),
-            (None, Some("dumb"), ColorDepth::Ansi16),
+            (None, Some("dumb"), ColorDepth::Monochrome),
             (None, None, ColorDepth::Ansi16),
         ];
         for (colorterm, term, depth) in cases {
             assert_eq!(
-                detect_color_depth(colorterm, term),
+                detect_color_depth(None, colorterm, term),
                 depth,
                 "{colorterm:?} {term:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_no_color_wins_over_a_colourful_terminal_unless_empty() {
+        let depth = |no_color: &str| {
+            detect_color_depth(Some(OsStr::new(no_color)), Some("truecolor"), None)
+        };
+        assert_eq!(depth("1"), ColorDepth::Monochrome);
+        assert_eq!(depth(""), ColorDepth::TrueColor);
     }
 }

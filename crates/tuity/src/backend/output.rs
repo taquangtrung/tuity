@@ -243,6 +243,10 @@ impl<W: Write> Surface for Screen<W> {
         &self.front
     }
 
+    fn color_depth(&self) -> ColorDepth {
+        self.depth
+    }
+
     fn size(&self) -> Size {
         self.back.size()
     }

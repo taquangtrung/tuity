@@ -21,7 +21,7 @@ use crate::backend::{
 use crate::cell::CellBuffer;
 use crate::input::Input;
 use crate::model::FRAME_INTERVAL;
-use crate::style::{Role, Theme};
+use crate::style::{ColorDepth, Role, Theme};
 use crate::ui::{
     Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay,
 };
@@ -306,7 +306,10 @@ impl<A: Application, S: Surface> Driver<A, S> {
     /// as tall as the app measures, and drawn a second time when drawing
     /// changed the measure (a block it committed, a block that grew).
     fn draw(&mut self, now: Instant) -> Result<(), TerminalError> {
-        let theme = self.app.theme();
+        let theme = match self.screen.color_depth() {
+            ColorDepth::Monochrome => self.app.theme().without_color(),
+            _ => self.app.theme(),
+        };
         let width = self.screen.size().width;
         let mut wanted = viewport_rows(self.app.measure(width));
         for _ in 0..DRAW_PASSES {
@@ -601,7 +604,6 @@ fn viewport_rows(rows: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use crate::geometry::Size;
-    use crate::style::ColorDepth;
     use crate::text::{CachedBlock, Text, WrapMode, wrap};
 
     use super::*;
@@ -757,6 +759,26 @@ mod tests {
         assert!(driver.screen().writer().is_empty(), "queued, not written");
         driver.turn().unwrap();
         assert!(String::from_utf8_lossy(driver.screen().writer()).contains("\x1b]0;hi"));
+    }
+
+    #[test]
+    fn test_a_terminal_without_colours_gets_none_but_shows_the_selection() {
+        /// Draws one selected word.
+        struct Selected;
+        impl Application for Selected {
+            type Message = ();
+            fn handle(&mut self, _input: &Input, _cx: &mut EventCx<'_>) {}
+            fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
+            fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
+                frame.draw_str(frame.area(), "pick", theme.style(Role::Selection));
+            }
+        }
+        let screen = Screen::new(Vec::new(), Size::new(4, 1), ColorDepth::Monochrome);
+        let clock = Clock::Manual(Instant::now());
+        let mut driver = Driver::new(Selected, screen, clock, Duration::ZERO);
+        driver.turn().unwrap();
+        let written = String::from_utf8_lossy(driver.screen().writer());
+        assert!(written.contains("\x1b[0;7mpick"), "{written:?}");
     }
 
     #[test]

@@ -94,7 +94,7 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 - **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`.
 - **Own types at the boundary.** No crossterm type appears in the public API.
 - **Pictures and charts.** `Image` draws by the kitty protocol, Sixel, or cells; `Sparkline` and `BarChart` draw small charts.
-- **Themes.** The theme can follow the terminal's background, be one of seven built in, or be read from a file.
+- **Themes.** The theme can follow the terminal's background, be one of seven built in, or be read from a file. `NO_COLOR` is respected.
 - **Headless tests.** `TestWindow` sends keys by notation, advances a fake clock, and counts frames; `TreeWindow` does the same for a view app and finds controls by their text.
 
 ## Guides

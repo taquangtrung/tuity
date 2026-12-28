@@ -76,6 +76,26 @@ const LIGHT_SYNTAX: &[(&str, Style)] = &[
     ("property", Style::new().fg(LIGHT_PROPERTY)),
 ];
 
+/// What each role gains in a theme without colours, where only a colour told
+/// it apart. A diff's lines keep their signs instead.
+const COLORLESS_MARKS: &[(Role, Style)] = &[
+    (Role::Accent, Style::new().with(Attributes::BOLD)),
+    (
+        Role::AddedWord,
+        Style::new().underlined(UnderlineStyle::Single),
+    ),
+    (Role::Disabled, Style::new().with(Attributes::DIM)),
+    (Role::Error, Style::new().with(Attributes::BOLD)),
+    (Role::Link, Style::new().underlined(UnderlineStyle::Single)),
+    (Role::Placeholder, Style::new().with(Attributes::DIM)),
+    (
+        Role::RemovedWord,
+        Style::new().underlined(UnderlineStyle::Single),
+    ),
+    (Role::Selection, Style::new().with(Attributes::REVERSED)),
+    (Role::Warning, Style::new().with(Attributes::BOLD)),
+];
+
 // ========================================================================
 // Data Structures
 // ========================================================================
@@ -308,6 +328,24 @@ impl Theme {
         self
     }
 
+    /// This theme without colours, its roles told apart by attributes and
+    /// underlines: selected text is reversed, errors are bold. The runtime
+    /// draws in it when the terminal shows no colours.
+    #[must_use]
+    pub fn without_color(mut self) -> Self {
+        self.syntax = &[];
+        for style in self.custom.values_mut() {
+            *style = style.without_color();
+        }
+        self.styles = self.styles.without_color();
+        for (role, mark) in COLORLESS_MARKS {
+            if let Some(style) = self.styles.get_mut(*role) {
+                *style = style.patch(*mark);
+            }
+        }
+        self
+    }
+
     /// The style of `role`; an unset [`Role::Custom`] answers
     /// [`Role::Text`].
     pub fn style(&self, role: Role) -> Style {
@@ -353,6 +391,30 @@ impl Default for Theme {
 // ========================================================================
 
 impl RoleStyles {
+    /// These styles with no colours.
+    const fn without_color(self) -> Self {
+        Self {
+            accent: self.accent.without_color(),
+            added: self.added.without_color(),
+            added_word: self.added_word.without_color(),
+            border: self.border.without_color(),
+            code_block: self.code_block.without_color(),
+            dim: self.dim.without_color(),
+            disabled: self.disabled.without_color(),
+            error: self.error.without_color(),
+            info: self.info.without_color(),
+            link: self.link.without_color(),
+            placeholder: self.placeholder.without_color(),
+            removed: self.removed.without_color(),
+            removed_word: self.removed_word.without_color(),
+            selection: self.selection.without_color(),
+            success: self.success.without_color(),
+            text: self.text.without_color(),
+            title: self.title.without_color(),
+            warning: self.warning.without_color(),
+        }
+    }
+
     /// The style of `role`, or `None` for a [`Role::Custom`], which the
     /// [`Theme`] holds.
     pub const fn get(&self, role: Role) -> Option<&Style> {
@@ -422,6 +484,20 @@ mod tests {
         let theme = Theme::dark().with_style(Role::Accent, warm);
         assert_eq!(theme.style(Role::Accent), warm);
         assert_eq!(theme.style(Role::Error), Theme::dark().style(Role::Error));
+    }
+
+    #[test]
+    fn test_theme_without_color_still_shows_the_selection_and_custom_attributes() {
+        let prompt = Style::new().fg(RED).bg(BLUE).with(Attributes::ITALIC);
+        let theme = Theme::named("nord")
+            .unwrap()
+            .with_style(Role::Custom("chat.prompt"), prompt)
+            .without_color();
+        let reversed = Style::new().with(Attributes::REVERSED);
+        assert_eq!(theme.style(Role::Selection), reversed);
+        assert_eq!(theme.style(Role::Text), Style::new());
+        let italic = Style::new().with(Attributes::ITALIC);
+        assert_eq!(theme.style(Role::Custom("chat.prompt")), italic);
     }
 
     #[test]

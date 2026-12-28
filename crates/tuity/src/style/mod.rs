@@ -113,6 +113,8 @@ pub enum Color {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[non_exhaustive]
 pub enum ColorDepth {
+    /// No colour: only attributes and underlines tell parts apart.
+    Monochrome,
     /// The 16 named ANSI colours.
     Ansi16,
     /// The 256-colour palette.
@@ -232,11 +234,13 @@ impl Color {
 
     /// The nearest colour a terminal of `depth` can show: an RGB colour
     /// becomes the nearest palette entry, a palette entry past 15 the
-    /// nearest named colour. Colours the depth can show are kept.
+    /// nearest named colour, and without colours all are the terminal's own.
+    /// Colours the depth can show are kept.
     #[must_use]
     pub fn downgrade(self, depth: ColorDepth) -> Self {
         match (self, depth) {
             (Self::Default, _) | (_, ColorDepth::TrueColor) => self,
+            (_, ColorDepth::Monochrome) => Self::Default,
             (Self::Indexed(_), ColorDepth::Indexed256) => self,
             (Self::Indexed(index), ColorDepth::Ansi16) if index < CUBE_START => self,
             (Self::Indexed(index), ColorDepth::Ansi16) => {
@@ -318,6 +322,14 @@ impl Style {
     #[must_use]
     pub const fn link(mut self, link: LinkId) -> Self {
         self.link = Some(link);
+        self
+    }
+
+    /// This style with no colour of its own.
+    #[must_use]
+    pub const fn without_color(mut self) -> Self {
+        self.bg = None;
+        self.fg = None;
         self
     }
 
