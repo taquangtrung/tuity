@@ -398,6 +398,7 @@ impl<A: Application, S: Surface> Driver<A, S> {
     /// Draws the app once into a frame `wanted` rows tall.
     fn draw_pass(&mut self, now: Instant, wanted: u16, theme: &Theme) {
         let has_scrollback = self.screen.has_scrollback();
+        let is_colorless = self.screen.color_depth() == ColorDepth::Monochrome;
         let scrollback = match has_scrollback {
             true => Some(&mut self.scrollback),
             false => None,
@@ -406,7 +407,8 @@ impl<A: Application, S: Surface> Driver<A, S> {
         self.focus.begin_frame();
         let mut frame = Frame::new(&mut *buffer, &mut self.overlay, &mut self.focus, now)
             .with_scrollback(scrollback)
-            .with_link_style(theme.style(Role::Link));
+            .with_link_style(theme.style(Role::Link))
+            .with_colorless(is_colorless);
         self.app.draw(&mut frame, theme);
         frame.finish();
         let text = theme.style(Role::Text);
@@ -690,6 +692,7 @@ fn viewport_rows(rows: usize) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    use crate::image::Image;
     use crate::text::{CachedBlock, Text, WrapMode, wrap};
 
     use super::*;
@@ -926,22 +929,29 @@ mod tests {
 
     #[test]
     fn test_a_terminal_without_colours_gets_none_but_shows_the_selection() {
-        /// Draws one selected word.
-        struct Selected;
+        /// Draws one selected word, and a white picture under it.
+        struct Selected(Image);
         impl Application for Selected {
             type Message = ();
             fn handle(&mut self, _input: &Input, _cx: &mut EventCx<'_>) {}
             fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
             fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
-                frame.draw_str(frame.area(), "pick", theme.style(Role::Selection));
+                let (word, picture) = frame.area().split_top(1);
+                frame.draw_str(word, "pick", theme.style(Role::Selection));
+                frame.draw_image(picture, &self.0);
             }
         }
-        let screen = Screen::new(Vec::new(), Size::new(4, 1), ColorDepth::Monochrome);
+        let white = Image::from_rgba(1, 1, vec![255; 4]).unwrap();
+        let screen = Screen::new(Vec::new(), Size::new(4, 2), ColorDepth::Monochrome);
         let clock = Clock::Manual(Instant::now());
-        let mut driver = Driver::new(Selected, screen, clock, Duration::ZERO);
+        let mut driver = Driver::new(Selected(white), screen, clock, Duration::ZERO);
         driver.turn().unwrap();
         let written = String::from_utf8_lossy(driver.screen().writer());
         assert!(written.contains("\x1b[0;7mpick"), "{written:?}");
+        assert!(
+            written.contains("@@@@"),
+            "the picture is not one flat block"
+        );
     }
 
     #[test]

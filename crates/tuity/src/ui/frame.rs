@@ -51,6 +51,8 @@ pub struct Frame<'a> {
     focus: &'a mut FocusTree,
     /// Whether drawing goes to the overlay.
     in_overlay: bool,
+    /// Whether the terminal shows no colours, for what is made of them.
+    is_colorless: bool,
     /// The style a linked span draws in under its own.
     link_style: Style,
     /// The time the frame is drawn at.
@@ -96,6 +98,7 @@ impl<'a> Frame<'a> {
             clip,
             focus,
             in_overlay: false,
+            is_colorless: false,
             link_style: Style::new(),
             now,
             overlay,
@@ -118,6 +121,14 @@ impl<'a> Frame<'a> {
     #[must_use]
     pub fn with_link_style(mut self, style: Style) -> Self {
         self.link_style = style;
+        self
+    }
+
+    /// The frame, on a terminal without colours when `is_colorless`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_colorless(mut self, is_colorless: bool) -> Self {
+        self.is_colorless = is_colorless;
         self
     }
 
@@ -261,7 +272,8 @@ impl<'a> Frame<'a> {
     /// Draws `image` over the whole of `area`, stretched to it;
     /// [`Image::fit`] gives a size that keeps its shape. It is drawn as
     /// cells of two pixels each, and with the terminal's own graphics where
-    /// the screen was given some and nothing is drawn over it.
+    /// the screen was given some and nothing is drawn over it. A terminal
+    /// without colours shows it in characters of different weight.
     pub fn draw_image(&mut self, area: Rect, image: &Image) {
         let visible = area.intersection(self.clip);
         if visible.is_empty() {
@@ -270,7 +282,12 @@ impl<'a> Frame<'a> {
         let offset = Point::new(visible.x - area.x, visible.y - area.y);
         let shown = self.to_screen(visible);
         self.mark(shown);
-        self.target().place(image, area.size(), shown, offset);
+        match self.is_colorless {
+            true => self
+                .target()
+                .place_shaded(image, area.size(), shown, offset),
+            false => self.target().place(image, area.size(), shown, offset),
+        }
     }
 
     /// Lays `style` over every cell of `area`.

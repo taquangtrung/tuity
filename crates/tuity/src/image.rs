@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use crate::cell::Cell;
 use crate::geometry::{Point, Rect, Size};
-use crate::style::{Color, Rgb, Style};
+use crate::style::{Color, MOST_BRIGHTNESS, Rgb, Style};
 
 // ========================================================================
 // Constants
@@ -35,6 +35,10 @@ const CELL_ASPECT: u32 = 2;
 /// The upper and lower half of a cell.
 const UPPER_HALF: char = '▀';
 const LOWER_HALF: char = '▄';
+
+/// The characters a picture is drawn in without colours, darkest first, for
+/// light text on a dark background.
+const SHADES: [char; 10] = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
 
 /// The id the next image gets.
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
@@ -245,6 +249,24 @@ impl Image {
         cells
     }
 
+    /// The cells drawing the part `shown`, of the cells `whole` the image is
+    /// drawn in, by how much of a cell a character fills instead of colours.
+    pub(crate) fn shaded(&self, whole: Size, shown: Rect) -> Vec<Cell> {
+        let mut cells = Vec::with_capacity(shown.size().area());
+        for y in shown.y..shown.bottom() {
+            let rows = part(0, self.height(), u32::from(y), u32::from(whole.height));
+            for x in shown.x..shown.right() {
+                let cols = part(0, self.width(), u32::from(x), u32::from(whole.width));
+                let [r, g, b, opacity] = self.average(cols, rows.clone());
+                cells.push(match opacity >= OPAQUE {
+                    true => Cell::new(shade(Rgb::new(r, g, b))),
+                    false => Cell::default(),
+                });
+            }
+        }
+        cells
+    }
+
     /// The mean of the pixels in `cols` and `rows`, or of some spread evenly
     /// over them, each counting as much as it is opaque.
     fn average(&self, cols: Range<u32>, rows: Range<u32>) -> [u8; PIXEL_BYTES] {
@@ -285,6 +307,13 @@ impl PartialEq for Image {
 // ========================================================================
 // Functions
 // ========================================================================
+
+/// The character that fills as much of a cell as `color` is bright.
+fn shade(color: Rgb) -> char {
+    let last = SHADES.len() - 1;
+    let index = color.brightness() as usize * last / MOST_BRIGHTNESS as usize;
+    SHADES[index.min(last)]
+}
 
 /// The pixels, of `length` from `start`, that spot `index` of `count` spread
 /// evenly over them covers; at least one.
@@ -348,6 +377,14 @@ mod tests {
         assert_eq!(cells[0], Cell::styled(UPPER_HALF, both));
         let lower = Style::new().fg(color(BLUE));
         assert_eq!(cells[1], Cell::styled(LOWER_HALF, lower));
+    }
+
+    #[test]
+    fn test_shades_grow_with_brightness_and_clear_parts_stay_blank() {
+        let grey = |level: u8| [level, level, level, 255];
+        let image = image(4, &[CLEAR, grey(0), grey(128), grey(255)]);
+        let cells = image.shaded(Size::new(4, 1), Rect::new(0, 0, 4, 1));
+        assert_eq!(cells, [' ', ' ', '=', '@'].map(Cell::new));
     }
 
     #[test]

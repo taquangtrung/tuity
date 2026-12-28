@@ -51,6 +51,9 @@ const BRIGHTNESS_WEIGHTS: [u32; 3] = [299, 587, 114];
 /// The brightness halfway from black to white, by [`BRIGHTNESS_WEIGHTS`].
 const MIDDLE_BRIGHTNESS: u32 = 127_500;
 
+/// The brightness of white, by [`BRIGHTNESS_WEIGHTS`].
+pub(crate) const MOST_BRIGHTNESS: u32 = 255_000;
+
 /// The 16 named ANSI colours, as xterm draws them.
 const ANSI_16: [Rgb; 16] = [
     Rgb::new(0, 0, 0),
@@ -265,13 +268,16 @@ impl Rgb {
     /// Whether dark text reads better on this colour than light text does,
     /// by how bright the eye sees each channel.
     pub fn is_light(self) -> bool {
-        let channels = [self.r, self.g, self.b];
-        let brightness: u32 = channels
+        self.brightness() > MIDDLE_BRIGHTNESS
+    }
+
+    /// How bright the eye sees the colour, from 0 to [`MOST_BRIGHTNESS`].
+    pub(crate) fn brightness(self) -> u32 {
+        [self.r, self.g, self.b]
             .iter()
             .zip(BRIGHTNESS_WEIGHTS)
             .map(|(channel, weight)| u32::from(*channel) * weight)
-            .sum();
-        brightness > MIDDLE_BRIGHTNESS
+            .sum()
     }
 
     /// The squared distance to `other`, for nearest-colour searches.

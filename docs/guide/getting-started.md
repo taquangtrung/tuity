@@ -96,7 +96,7 @@ A terminal that does not say counts as dark. `probe` waits at most a second, and
 
 ## Terminals without colour
 
-When the user sets `NO_COLOR`, or `TERM` is `dumb`, the app is drawn in its theme without the colours, as [`Theme::without_color`] makes it. Selected text is reversed, errors and warnings are bold, and changed words in a diff are underlined. Attributes a theme sets itself are kept, so give a custom role one if only its colour sets it apart.
+When the user sets `NO_COLOR`, or `TERM` is `dumb`, the app is drawn in its theme without the colours, as [`Theme::without_color`] makes it. Selected text is reversed, errors and warnings are bold, changed words in a diff are underlined, and pictures drawn as cells use characters of different weight. Attributes a theme sets itself are kept, so give a custom role one if only its colour sets it apart.
 
 ## Themes in files
 

@@ -315,6 +315,24 @@ impl CellBuffer {
     /// Draws `image`, the whole of which takes `whole` cells, in `area`,
     /// showing the part from its cell `offset` on.
     pub fn place(&mut self, image: &Image, whole: Size, area: Rect, offset: Point) {
+        self.place_as(Image::half_blocks, image, whole, area, offset);
+    }
+
+    /// [`CellBuffer::place`], by characters of different weight instead of
+    /// colours.
+    pub(crate) fn place_shaded(&mut self, image: &Image, whole: Size, area: Rect, offset: Point) {
+        self.place_as(Image::shaded, image, whole, area, offset);
+    }
+
+    /// Draws `image` in the cells `draw` makes of it.
+    fn place_as(
+        &mut self,
+        draw: fn(&Image, Size, Rect) -> Vec<Cell>,
+        image: &Image,
+        whole: Size,
+        area: Rect,
+        offset: Point,
+    ) {
         let area = area.intersection(self.area());
         if area.is_empty() {
             return;
@@ -322,7 +340,7 @@ impl CellBuffer {
         let shown = Rect::new(offset.x, offset.y, area.width, area.height);
         let placement = Placement {
             area,
-            cells: image.half_blocks(whole, shown),
+            cells: draw(image, whole, shown),
             image: image.clone(),
             offset,
             whole,
