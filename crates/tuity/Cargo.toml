@@ -34,6 +34,8 @@ signal-hook.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-stream.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
 rustix = { workspace = true, features = ["pty", "termios"] }
@@ -44,6 +46,10 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]
 workspace = true
+
+[[example]]
+name = "async_loop"
+required-features = ["event-stream"]
 
 [[example]]
 name = "block"

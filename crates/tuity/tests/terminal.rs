@@ -1,5 +1,6 @@
 //! An app in a real terminal, started from a real shell: what it does to the
-//! terminal when it gives it up, which no in-memory screen shows.
+//! terminal when it gives it up, which no in-memory screen shows. The app
+//! runs in the library's own loop, and in an async loop of its own.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
@@ -205,10 +206,70 @@ impl Drop for Shell {
 }
 
 // ========================================================================
+// Async Loop
+// ========================================================================
+
+/// The app in a loop of its own, as an async app writes it.
+#[cfg(feature = "event-stream")]
+mod async_loop {
+    use std::future;
+    use std::io;
+
+    use tokio::runtime::Builder;
+    use tokio::time;
+    use tokio_stream::StreamExt;
+    use tuity::backend::{
+        Screen, SessionOptions, Surface, TerminalError, TerminalSession, color_depth_from_env,
+        input_stream,
+    };
+    use tuity::runtime::{Clock, DEFAULT_FRAME_INTERVAL, Driver};
+
+    use super::App;
+
+    /// Runs the app until it quits.
+    pub(super) fn run_app() -> Result<(), TerminalError> {
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+        let mut session = TerminalSession::enter(SessionOptions::default())?;
+        let screen = Screen::new(io::stdout(), session.size()?, color_depth_from_env());
+        let mut driver = Driver::new(App, screen, Clock::System, DEFAULT_FRAME_INTERVAL);
+        runtime.block_on(run_loop(&mut driver, &mut session))?;
+        driver.screen_mut().leave()
+    }
+
+    /// Turns `driver` and feeds it input until the app quits.
+    async fn run_loop<S: Surface>(
+        driver: &mut Driver<App, S>,
+        session: &mut TerminalSession,
+    ) -> Result<(), TerminalError> {
+        let mut input = input_stream();
+        while !driver.should_quit() {
+            let next = driver.turn()?;
+            if driver.wants_suspend() {
+                drop(input);
+                driver.suspend(session)?;
+                input = input_stream();
+                continue;
+            }
+            let next_turn = async {
+                match next {
+                    Some(at) => time::sleep_until(at.into()).await,
+                    None => future::pending().await,
+                }
+            };
+            tokio::select! {
+                event = input.next() => driver.input(event.expect("the terminal is open")?),
+                () = next_turn => {}
+            }
+        }
+        driver.finish()
+    }
+}
+
+// ========================================================================
 // Tests
 // ========================================================================
 
-/// The app itself, when a shell runs this binary for the test below.
+/// The app itself, when a shell runs this binary for a test below.
 #[test]
 fn test_app() {
     if env::var_os(APP_VARIABLE).is_some() {
@@ -216,15 +277,36 @@ fn test_app() {
     }
 }
 
+/// The app in an async loop, when a shell runs this binary for a test below.
+#[cfg(feature = "event-stream")]
+#[test]
+fn test_async_app() {
+    if env::var_os(APP_VARIABLE).is_some() {
+        async_loop::run_app().unwrap();
+    }
+}
+
 #[test]
 fn test_the_terminal_is_given_up_to_a_program_and_to_the_shell_and_taken_back() {
+    check_the_terminal_is_given_up_and_taken_back("test_app");
+}
+
+#[cfg(feature = "event-stream")]
+#[test]
+fn test_an_async_loop_gives_the_terminal_up_and_takes_it_back() {
+    check_the_terminal_is_given_up_and_taken_back("test_async_app");
+}
+
+/// Runs the app that the test `app` is from a shell, and has it lend the
+/// terminal to a program and to the shell.
+fn check_the_terminal_is_given_up_and_taken_back(app: &str) {
     if env::var_os(APP_VARIABLE).is_some() {
         return;
     }
     let mut shell = Shell::start();
     let binary = env::current_exe().unwrap();
     shell.send(&format!(
-        "'{}' --exact test_app --nocapture\n",
+        "'{}' --exact {app} --nocapture\n",
         binary.display()
     ));
     shell.wait_for(ALT_SCREEN_ON);

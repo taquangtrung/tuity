@@ -76,7 +76,7 @@ fn main() -> Result<(), TerminalError> {
 }
 ```
 
-More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `suspend`, which opens an editor, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
+More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `suspend`, which opens an editor, `async_loop`, which runs its own `select!` loop on tokio, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
 
 ## Design
 

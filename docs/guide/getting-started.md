@@ -21,7 +21,7 @@ The `testing` feature adds [`TestWindow`], a headless window for tests. The othe
 - `markdown`: renders Markdown into transcript blocks (see [Markdown](markdown.md)).
 - `syntax`: `markdown` plus highlighted code blocks.
 - `syntax-core`: `syntax` without its bundled grammars, for an app that [adds its own](markdown.md#highlighting-code).
-- `event-stream`: an async input stream, for an app that runs its own `select!` loop.
+- `event-stream`: an async input stream, for an app that [runs its own `select!` loop](#running-your-own-async-loop).
 
 ## A first app
 
@@ -79,6 +79,14 @@ Three things to notice:
 
 ```sh
 cargo run --example chat --features markdown
+```
+
+## Running your own async loop
+
+An async app can own the loop instead of calling `run`. Turn on `event-stream`, make a [`Driver`], and wait in one `select!` for input from [`input_stream`], for the app's own channels, and for the time `driver.turn()` returns. Tuity needs no particular async runtime. The `async_loop` example does this with tokio:
+
+```sh
+cargo run --example async_loop --features event-stream
 ```
 
 ## A theme that fits the terminal
@@ -160,4 +168,6 @@ Read them in this order, or jump to the one you need:
 [`EventCx::request_redraw`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.request_redraw
 [`Theme::dark`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.dark
 [`run`]: https://docs.rs/tuity/latest/tuity/runtime/fn.run.html
+[`Driver`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Driver.html
+[`input_stream`]: https://docs.rs/tuity/latest/tuity/backend/fn.input_stream.html
 [`Waker`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Waker.html
