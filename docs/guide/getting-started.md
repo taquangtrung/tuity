@@ -145,7 +145,7 @@ let red = Image::from_rgba(1, 1, vec![255, 0, 0, 255])?;
 # Ok::<(), tuity::image::ImageError>(())
 ```
 
-Show it with the `picture` control or the [`Picture`] widget, or anywhere in a widget with `Frame::draw_image`. Pictures scroll and are covered by popups as text is. Inline apps always draw them as cells, and Sixel draws in 216 colours. The `pictures` example shows two.
+Show it with the `picture` control or the [`Picture`] widget, or anywhere in a widget with `Frame::draw_image`. Pictures scroll and are covered by popups as text is. Inline apps always draw them as cells, and Sixel draws in up to 256 colours chosen for each picture. The `pictures` example shows two.
 
 [`Image`]: https://docs.rs/tuity/latest/tuity/image/struct.Image.html
 [`Picture`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Picture.html

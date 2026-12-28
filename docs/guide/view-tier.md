@@ -164,6 +164,7 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `tabs(titles, selected)` | a row of titles, one selected | `on_select(index)` |
 | `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty, `.highlight(highlighter, language)`, `.suggest(&triggers)` | `on_change(String)`, `on_submit` |
 | `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |
+| `file_picker(folder)` | files to look through from a folder, `.only_folders()` to ask for a folder | `on_choose(path)`, `on_cancel` |
 | `list(source)` | rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
 | `table(source, &columns)` | a header and rows of a lent source, `.multi_select(true)`, `.sort(order)` | `on_activate(index)`, `on_move`, `on_sort(order)`, `on_toggle(index)` |
 | `transcript(source)` | blocks of a lent source, folded by its `fold_lines` | `on_click(hit)`, `on_fold(fold)`, `.copy_on_select()`, `.scroll_to(id)`, `.search(query)` |
@@ -171,9 +172,11 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `rule(title)` | a line across its row | nothing |
 | `progress(ratio)` | a bar with its percent, or a moving block for `None`; `.label(text)` | nothing |
 | `picture(&image)` | an image as large as fits, its shape kept | nothing |
+| `spinner()` | a turning sign that something runs | nothing |
 | `sparkline(&values)` | a series as columns, the latest at the right edge; `.most(value)` | nothing |
 | `bar_chart(&bars)` | a labelled bar per row; `.most(value)` | nothing |
 | `tree(source)` | nested items of a lent source, or a folder's files | `on_activate(item)`, `on_move(item)` |
+| `context_menu(anchor, items)` | a menu below a cell, above everything, open while it is in the tree | `on_choose(index)`, `on_close` |
 | `splitter(panes)` | the line between two panes, dragged or moved by the arrows | `on_move(cells)` |
 | `toasts(&toasts)` | notices in the corner, above everything, each leaving by itself | nothing |
 
