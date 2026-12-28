@@ -21,7 +21,7 @@ The `testing` feature adds [`TestWindow`], a headless window for tests. The othe
 - `markdown`: renders Markdown into transcript blocks (see [Markdown](markdown.md)).
 - `syntax`: `markdown` plus highlighted code blocks.
 - `syntax-core`: `syntax` without its bundled grammars, for an app that [adds its own](markdown.md#highlighting-code).
-- `event-stream`: an async input stream, for an app that [runs its own `select!` loop](#running-your-own-async-loop).
+- `event-stream`: `run_async`, for an app [inside an async program](#inside-an-async-program), and an async input stream.
 
 ## A first app
 
@@ -81,13 +81,24 @@ Three things to notice:
 cargo run --example chat --features markdown
 ```
 
-## Running your own async loop
+## Inside an async program
 
-An async app can own the loop instead of calling `run`. Turn on `event-stream`, make a [`Driver`], and wait in one `select!` for input from [`input_stream`], for the app's own channels, and for the time `driver.turn()` returns. Tuity needs no particular async runtime. The `async_loop` example does this with tokio:
+With the `event-stream` feature, [`run_async`] runs an app without blocking the other tasks. It takes the app, a stream of messages in place of the `Waker`, and a function that sleeps, so any async runtime will do. With tokio:
+
+```rust,ignore
+let (sender, messages) = tokio::sync::mpsc::channel(16);
+tokio::spawn(fetch_replies(sender));
+let messages = tokio_stream::wrappers::ReceiverStream::new(messages);
+let app = run_async(RunOptions::default(), app, messages, tokio::time::sleep).await?;
+```
+
+The app runs on after the last message. A view app runs as `ViewApp::new(app)`. The whole program is in the `async_loop` example:
 
 ```sh
 cargo run --example async_loop --features event-stream
 ```
+
+For a loop with more to wait for, make a [`Driver`] and turn it yourself: feed it from [`input_stream`] and wake it at the time `driver.turn()` returns.
 
 ## A theme that fits the terminal
 
@@ -133,7 +144,7 @@ A style is a text colour, `on` and a background, and any of `bold`, `dim`, `ital
 
 An [`Image`] holds the pixels of a picture, four bytes each. Tuity reads no image files, so decode one with a crate such as `image` and hand over the bytes. Keep the image in the app: a clone shares the pixels, but a new one each frame is sent to the terminal again.
 
-A picture is always drawn as cells holding two pixels each, which any terminal shows. Give the options what the terminal said it can do, and a fullscreen app draws it in full detail instead: by the kitty protocol, or by Sixel in terminals such as xterm, iTerm2, foot, and, from WSL, Windows Terminal.
+A picture is always drawn as cells holding two pixels each, which any terminal shows. Give the options what the terminal said it can do, and a fullscreen app draws it in full detail instead: by the kitty protocol, or by Sixel in terminals such as xterm, iTerm2, foot, and Windows Terminal.
 
 ```rust,no_run
 use tuity::backend::TerminalTraits;
@@ -168,6 +179,7 @@ Read them in this order, or jump to the one you need:
 [`EventCx::request_redraw`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.request_redraw
 [`Theme::dark`]: https://docs.rs/tuity/latest/tuity/style/struct.Theme.html#method.dark
 [`run`]: https://docs.rs/tuity/latest/tuity/runtime/fn.run.html
+[`run_async`]: https://docs.rs/tuity/latest/tuity/runtime/fn.run_async.html
 [`Driver`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Driver.html
 [`input_stream`]: https://docs.rs/tuity/latest/tuity/backend/fn.input_stream.html
 [`Waker`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Waker.html

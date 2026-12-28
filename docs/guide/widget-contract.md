@@ -109,7 +109,7 @@ fn edit(path: PathBuf, waker: Waker<bool>, cx: &mut EventCx<'_>) {
 ```
 
 - **Ctrl+Z** reaches the app as a key. On Unix, bind it to `cx.suspend` with [`stop_process`], and the shell's `fg` brings the app back. `examples/suspend.rs` does both.
-- **An async app** that owns its [`Driver`] checks `driver.wants_suspend()` after each turn. When it is true, the app drops its input stream, calls `driver.suspend(&mut session)`, and opens a new stream. It has no `Waker`, so the work reports through a channel of the app's own, such as `std::sync::mpsc`. The work is over when `suspend` returns, so `try_recv` then has the outcome. `examples/async_loop.rs` shows the loop.
+- **An async app** run by `run_async` needs nothing more, though the work blocks the thread while it runs. One that owns its [`Driver`] checks `driver.wants_suspend()` after each turn. When it is true, the app drops its input stream, calls `driver.suspend(&mut session)`, and opens a new stream. It has no `Waker`, so the work reports through a channel of the app's own, such as `std::sync::mpsc`. The work is over when `suspend` returns, so `try_recv` then has the outcome.
 - **A test window** never runs the work by itself, since it may start a real editor. `wants_suspend()` says that the app asked, and `run_suspended()` runs it.
 
 ## Selecting text off the screen

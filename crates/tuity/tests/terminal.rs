@@ -1,6 +1,6 @@
 //! An app in a real terminal, started from a real shell: what it does to the
 //! terminal when it gives it up, which no in-memory screen shows. The app
-//! runs in the library's own loop, and in an async loop of its own.
+//! runs in the blocking loop and in the async one.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
@@ -14,9 +14,15 @@ use std::time::{Duration, Instant};
 
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
+#[cfg(feature = "event-stream")]
+use tokio::runtime::Builder;
+#[cfg(feature = "event-stream")]
+use tokio::time;
 use tuity::backend::stop_process;
 use tuity::input::Input;
 use tuity::key::{KeyCode, Mods};
+#[cfg(feature = "event-stream")]
+use tuity::runtime::run_async;
 use tuity::runtime::{RunOptions, run};
 use tuity::style::{Role, Theme};
 use tuity::ui::{Application, EventCx, Frame};
@@ -206,66 +212,6 @@ impl Drop for Shell {
 }
 
 // ========================================================================
-// Async Loop
-// ========================================================================
-
-/// The app in a loop of its own, as an async app writes it.
-#[cfg(feature = "event-stream")]
-mod async_loop {
-    use std::future;
-    use std::io;
-
-    use tokio::runtime::Builder;
-    use tokio::time;
-    use tokio_stream::StreamExt;
-    use tuity::backend::{
-        Screen, SessionOptions, Surface, TerminalError, TerminalSession, color_depth_from_env,
-        input_stream,
-    };
-    use tuity::runtime::{Clock, DEFAULT_FRAME_INTERVAL, Driver};
-
-    use super::App;
-
-    /// Runs the app until it quits.
-    pub(super) fn run_app() -> Result<(), TerminalError> {
-        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
-        let mut session = TerminalSession::enter(SessionOptions::default())?;
-        let screen = Screen::new(io::stdout(), session.size()?, color_depth_from_env());
-        let mut driver = Driver::new(App, screen, Clock::System, DEFAULT_FRAME_INTERVAL);
-        runtime.block_on(run_loop(&mut driver, &mut session))?;
-        driver.screen_mut().leave()
-    }
-
-    /// Turns `driver` and feeds it input until the app quits.
-    async fn run_loop<S: Surface>(
-        driver: &mut Driver<App, S>,
-        session: &mut TerminalSession,
-    ) -> Result<(), TerminalError> {
-        let mut input = input_stream();
-        while !driver.should_quit() {
-            let next = driver.turn()?;
-            if driver.wants_suspend() {
-                drop(input);
-                driver.suspend(session)?;
-                input = input_stream();
-                continue;
-            }
-            let next_turn = async {
-                match next {
-                    Some(at) => time::sleep_until(at.into()).await,
-                    None => future::pending().await,
-                }
-            };
-            tokio::select! {
-                event = input.next() => driver.input(event.expect("the terminal is open")?),
-                () = next_turn => {}
-            }
-        }
-        driver.finish()
-    }
-}
-
-// ========================================================================
 // Tests
 // ========================================================================
 
@@ -277,12 +223,15 @@ fn test_app() {
     }
 }
 
-/// The app in an async loop, when a shell runs this binary for a test below.
+/// The app in the async loop, when a shell runs this binary for a test below.
 #[cfg(feature = "event-stream")]
 #[test]
 fn test_async_app() {
     if env::var_os(APP_VARIABLE).is_some() {
-        async_loop::run_app().unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+        let messages = tokio_stream::pending();
+        let app = run_async(RunOptions::default(), App, messages, time::sleep);
+        runtime.block_on(app).unwrap();
     }
 }
 

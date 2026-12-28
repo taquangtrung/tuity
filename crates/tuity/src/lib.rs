@@ -43,8 +43,8 @@
 //!
 //! # Features
 //!
-//! - `event-stream`: [`backend::input_stream`], terminal input as a
-//!   `futures` stream for an async app driving [`runtime::Driver`].
+//! - `event-stream`: `runtime::run_async`, the event loop inside an async
+//!   app, and `backend::input_stream`, terminal input as a `futures` stream.
 //! - `markdown`: `text::render_markdown`, Markdown rendered into styled
 //!   text for a transcript block, and `widgets::MarkdownLog`.
 //! - `syntax`: `markdown` with code blocks highlighted by their language,

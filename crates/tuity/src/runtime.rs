@@ -3,8 +3,11 @@
 //! frame when something asked for one and the frame interval has passed,
 //! then says when it next needs to run; [`Driver::finish`] flushes the last
 //! frame and effects once the app quits. [`run`] wraps it with a real
-//! terminal session and input reader; an async app drives a [`Driver`]
-//! from its own `select!` instead, so tuity needs no async runtime.
+//! terminal session and input reader. With the `event-stream` feature,
+//! `run_async` does the same inside an async app, on any async runtime.
+
+#[cfg(feature = "event-stream")]
+mod async_run;
 
 use std::io::{self, Stdout};
 use std::mem;
@@ -26,6 +29,9 @@ use crate::style::{ColorDepth, Role, Theme};
 use crate::ui::{
     Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay, Suspension,
 };
+
+#[cfg(feature = "event-stream")]
+pub use async_run::run_async;
 
 // ========================================================================
 // Constants
