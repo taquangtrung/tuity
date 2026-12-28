@@ -23,6 +23,18 @@ const UNFOLDED_LINE: &str = "▾ fewer lines";
 // Data Structures
 // ========================================================================
 
+/// What a fold line stands for.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum FoldState {
+    /// Lines of the block are hidden; a click shows them.
+    Folded {
+        /// How many.
+        hidden: usize,
+    },
+    /// The block shows whole; a click folds it.
+    Unfolded,
+}
+
 /// Which blocks are unfolded, and which have a fold line.
 #[derive(Debug, Default)]
 pub(super) struct Folds {
@@ -30,6 +42,21 @@ pub(super) struct Folds {
     marked: HashSet<BlockId>,
     /// The blocks shown whole.
     unfolded: HashSet<BlockId>,
+}
+
+// ========================================================================
+// FoldState Implementations
+// ========================================================================
+
+impl FoldState {
+    /// The line drawn for it unless the source has one of its own.
+    pub fn line(self, theme: &Theme) -> Line {
+        let label = match self {
+            Self::Folded { hidden } => format!("{FOLDED_MARK} {hidden} more lines"),
+            Self::Unfolded => String::from(UNFOLDED_LINE),
+        };
+        Line::styled(label, theme.style(Role::Dim))
+    }
 }
 
 // ========================================================================
@@ -70,20 +97,27 @@ impl Folds {
     }
 
     /// Cuts `text` of block `id` to its first `shown` lines unless it is
-    /// unfolded, and adds the fold line; returns whether it added one.
-    pub(super) fn fold(&self, id: BlockId, text: &mut Text, shown: usize, theme: &Theme) -> bool {
+    /// unfolded, and adds the line `fold_line` makes; returns whether it
+    /// added one.
+    pub(super) fn fold(
+        &self,
+        id: BlockId,
+        text: &mut Text,
+        shown: usize,
+        fold_line: impl FnOnce(FoldState) -> Line,
+    ) -> bool {
         let hidden = text.lines.len().saturating_sub(shown);
         if hidden < MIN_HIDDEN {
             return false;
         }
-        let label = match self.is_unfolded(id) {
-            true => String::from(UNFOLDED_LINE),
+        let state = match self.is_unfolded(id) {
+            true => FoldState::Unfolded,
             false => {
                 text.lines.truncate(shown);
-                format!("{FOLDED_MARK} {hidden} more lines")
+                FoldState::Folded { hidden }
             }
         };
-        let mut line = Line::styled(label, theme.style(Role::Dim));
+        let mut line = fold_line(state);
         line.is_decoration = true;
         text.lines.push(line);
         true

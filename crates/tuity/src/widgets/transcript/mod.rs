@@ -38,6 +38,7 @@ use crate::text::{BlockId, LineOffset};
 
 use self::blocks::KnownBlocks;
 use self::drag::DragSelection;
+pub use self::folds::FoldState;
 #[cfg(feature = "markdown")]
 pub use self::markdown_log::MarkdownLog;
 use self::search::{Misses, Query, SearchDirection};
@@ -533,6 +534,7 @@ mod tests {
         builds: Cell<usize>,
         finals: usize,
         gap: u16,
+        gutter: Option<&'static str>,
         fold: Option<usize>,
         items: Vec<(u64, u64, String)>,
         link: Option<&'static str>,
@@ -547,6 +549,7 @@ mod tests {
                 builds: Cell::new(0),
                 finals: 0,
                 gap: 0,
+                gutter: None,
                 fold: None,
                 items,
                 link: None,
@@ -585,6 +588,15 @@ mod tests {
 
         fn fold_lines(&self, _index: usize) -> Option<usize> {
             self.fold
+        }
+
+        fn fold_line(&self, _index: usize, fold: FoldState, theme: &Theme) -> Line {
+            match (fold, self.gutter) {
+                (FoldState::Folded { hidden }, Some(gutter)) => {
+                    Line::raw(format!("{gutter}{hidden} hidden"))
+                }
+                _ => fold.line(theme),
+            }
         }
     }
 
@@ -714,6 +726,16 @@ mod tests {
         assert_eq!(harness.draw(&source)[5..], ["l5", "▾ fewer lines", ""]);
         assert_eq!(harness.input(&source, button(3, 6, true), 1), toggled);
         assert_eq!(harness.draw(&source)[2], "▸ 4 more lines");
+    }
+
+    #[test]
+    fn test_a_fold_line_of_the_sources_own_is_clicked_as_the_usual_one() {
+        let mut source = folded();
+        source.gutter = Some("│ ");
+        let mut harness = Harness::new(Size::new(20, 8));
+        assert_eq!(harness.draw(&source)[2], "│ 4 hidden");
+        harness.input(&source, button(3, 2, true), 1);
+        assert_eq!(harness.draw(&source)[6], "▾ fewer lines");
     }
 
     #[test]

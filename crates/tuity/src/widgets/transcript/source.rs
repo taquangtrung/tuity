@@ -1,8 +1,9 @@
 //! [`TranscriptSource`]: what an app lends a transcript for one call.
 
-use crate::text::{BlockId, Text, Version};
-
 use crate::style::Theme;
+use crate::text::{BlockId, Line, Text, Version};
+
+use super::folds::FoldState;
 
 // ========================================================================
 // Data Structures
@@ -23,6 +24,9 @@ pub(super) struct Tail<'a, S> {
 // ========================================================================
 
 /// The blocks a transcript shows, owned by the app and lent per call.
+///
+/// A source that wraps another must pass on every method, those with a
+/// default too: one left out compiles, and answers the default instead.
 pub trait TranscriptSource {
     /// The number of blocks.
     fn len(&self) -> usize;
@@ -55,6 +59,13 @@ pub trait TranscriptSource {
     /// has, which a click unfolds; a block with only one more shows whole.
     fn fold_lines(&self, _index: usize) -> Option<usize> {
         None
+    }
+
+    /// The line under block `index` that a click folds or unfolds it by,
+    /// never copied. One of its own can start behind the block's gutter or
+    /// name a key.
+    fn fold_line(&self, _index: usize, fold: FoldState, theme: &Theme) -> Line {
+        fold.line(theme)
     }
 
     /// Whether there are no blocks.
@@ -94,5 +105,9 @@ impl<S: TranscriptSource> TranscriptSource for Tail<'_, S> {
 
     fn fold_lines(&self, index: usize) -> Option<usize> {
         self.source.fold_lines(self.start + index)
+    }
+
+    fn fold_line(&self, index: usize, fold: FoldState, theme: &Theme) -> Line {
+        self.source.fold_line(self.start + index, fold, theme)
     }
 }

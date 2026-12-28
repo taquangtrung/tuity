@@ -119,6 +119,8 @@ A block such as a tool's output can be long and seldom read. Return the number o
 - A search reads the hidden lines too, and unfolds the block it finds a match in.
 - A copy holds only the lines shown, never the fold line.
 - A block that would hide a single line shows it instead.
+- `fold_line(index, fold, theme)` returns the line itself, for one that starts behind the block's own gutter or names a key. `fold` says how many lines are hidden, or that the block shows whole; `fold.line(theme)` is the usual line.
+- A source that wraps another must pass on `fold_lines` and `fold_line` too, as every method with a default: one left out compiles, and the blocks never fold.
 - In an inline viewport, a finished block goes to the scrollback as it is then, folded or not.
 
 ## Search

@@ -162,8 +162,9 @@ impl KnownBlocks {
     fn build_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
         let mut text = source.build(index, self.width, &self.theme);
         if let Some(shown) = source.fold_lines(index) {
-            self.folds
-                .fold(source.id(index), &mut text, shown, &self.theme);
+            self.folds.fold(source.id(index), &mut text, shown, |fold| {
+                source.fold_line(index, fold, &self.theme)
+            });
         }
         text
     }
@@ -345,9 +346,11 @@ impl KnownBlocks {
         self.cache
             .get_or_build(id, source.version(index), width, |width| {
                 let mut text = source.build(index, width, theme);
-                let marked = source
-                    .fold_lines(index)
-                    .is_some_and(|shown| folds.fold(id, &mut text, shown, theme));
+                let marked = source.fold_lines(index).is_some_and(|shown| {
+                    folds.fold(id, &mut text, shown, |fold| {
+                        source.fold_line(index, fold, theme)
+                    })
+                });
                 folds.mark(id, marked);
                 text
             })
