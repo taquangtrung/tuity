@@ -203,7 +203,10 @@ trait TerminalSteps {
 impl TerminalSteps for Console {
     fn raw_mode(&mut self, on: bool) -> Result<(), TerminalError> {
         match on {
-            true => terminal::enable_raw_mode()?,
+            true => {
+                enable_escapes()?;
+                terminal::enable_raw_mode()?;
+            }
             false => terminal::disable_raw_mode()?,
         }
         Ok(())
@@ -328,16 +331,22 @@ impl Drop for TerminalSession {
 
 /// The colour depth the environment's `NO_COLOR`, `COLORTERM`, and `TERM`
 /// announce. An empty `NO_COLOR` counts as unset (<https://no-color.org>).
+/// A Windows console sets no `TERM`; every one that reads escape sequences
+/// shows all colours.
 fn detect_color_depth(
     no_color: Option<&OsStr>,
     colorterm: Option<&str>,
     term: Option<&str>,
+    on_windows: bool,
 ) -> ColorDepth {
     if no_color.is_some_and(|value| !value.is_empty()) || term == Some(TERM_DUMB) {
         return ColorDepth::Monochrome;
     }
     let colorterm = colorterm.unwrap_or_default().to_ascii_lowercase();
     if colorterm == "truecolor" || colorterm == "24bit" {
+        return ColorDepth::TrueColor;
+    }
+    if on_windows && term.is_none() {
         return ColorDepth::TrueColor;
     }
     let term = term.unwrap_or_default().to_ascii_lowercase();
@@ -356,7 +365,12 @@ pub fn color_depth_from_env() -> ColorDepth {
     let colorterm = env::var("COLORTERM").ok();
     let term = env::var("TERM").ok();
     let no_color = env::var_os("NO_COLOR");
-    detect_color_depth(no_color.as_deref(), colorterm.as_deref(), term.as_deref())
+    detect_color_depth(
+        no_color.as_deref(),
+        colorterm.as_deref(),
+        term.as_deref(),
+        cfg!(windows),
+    )
 }
 
 /// Stops this process and the rest of its shell job, as Ctrl+Z at a shell
@@ -485,6 +499,24 @@ fn restore_with(
     let leave = terminal.write(&open.leave);
     let raw = terminal.raw_mode(false);
     mouse.and(leave).and(raw)
+}
+
+/// Has the console read escape sequences rather than show them. A Windows
+/// console does so only when asked, and the shell may not have asked.
+#[cfg(windows)]
+fn enable_escapes() -> Result<(), TerminalError> {
+    use crossterm::ansi_support::supports_ansi;
+
+    match supports_ansi() {
+        true => Ok(()),
+        false => Err(io::Error::from(io::ErrorKind::Unsupported).into()),
+    }
+}
+
+/// Elsewhere a terminal always reads them.
+#[cfg(not(windows))]
+fn enable_escapes() -> Result<(), TerminalError> {
+    Ok(())
 }
 
 /// Turns the console's mouse input on or off. A Windows console ignores
@@ -757,7 +789,7 @@ mod tests {
         ];
         for (colorterm, term, depth) in cases {
             assert_eq!(
-                detect_color_depth(None, colorterm, term),
+                detect_color_depth(None, colorterm, term, false),
                 depth,
                 "{colorterm:?} {term:?}"
             );
@@ -765,9 +797,17 @@ mod tests {
     }
 
     #[test]
+    fn test_a_windows_console_shows_all_colours_unless_term_says_otherwise() {
+        let depth = |term| detect_color_depth(None, None, term, true);
+        assert_eq!(depth(None), ColorDepth::TrueColor);
+        assert_eq!(depth(Some("xterm-256color")), ColorDepth::Indexed256);
+        assert_eq!(depth(Some("dumb")), ColorDepth::Monochrome);
+    }
+
+    #[test]
     fn test_no_color_wins_over_a_colourful_terminal_unless_empty() {
         let depth = |no_color: &str| {
-            detect_color_depth(Some(OsStr::new(no_color)), Some("truecolor"), None)
+            detect_color_depth(Some(OsStr::new(no_color)), Some("truecolor"), None, false)
         };
         assert_eq!(depth("1"), ColorDepth::Monochrome);
         assert_eq!(depth(""), ColorDepth::TrueColor);

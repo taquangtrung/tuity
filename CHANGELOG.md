@@ -81,6 +81,8 @@
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Add the `async_loop` example, an app that runs its own `select!` loop on tokio.
+- Fix escape sequences shown as text in a Windows console that was not reading them.
+- Fix a Windows console being drawn in 16 colours.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 - Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.
