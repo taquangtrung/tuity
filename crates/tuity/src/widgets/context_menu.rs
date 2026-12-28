@@ -106,14 +106,7 @@ impl ContextMenu {
     /// A menu of `items` opening below `anchor`, its cursor on the first
     /// enabled item.
     pub fn new(id: WidgetId, anchor: Point, items: Vec<MenuItem>) -> Self {
-        let text_width = items.iter().map(MenuItem::width).max().unwrap_or(0);
-        let text_width = u16::try_from(text_width).unwrap_or(u16::MAX);
-        let size = Size::new(
-            text_width.saturating_add(PADDING_ACROSS + BORDERS_ACROSS),
-            u16::try_from(items.len())
-                .unwrap_or(u16::MAX)
-                .saturating_add(BORDERS_ACROSS),
-        );
+        let size = size_of(&items);
         let mut list = ListState::new(items.len());
         list.set_margin(CURSOR_MARGIN);
         list.set_cursor(items.iter().position(|item| item.enabled).unwrap_or(0));
@@ -142,8 +135,25 @@ impl ContextMenu {
     /// [`ContextMenu::default_keymap`].
     #[must_use]
     pub fn keymap(mut self, keymap: Arc<Keymap<ListAction>>) -> Self {
-        self.keys.set(Some(keymap));
+        self.set_keymap(Some(keymap));
         self
+    }
+
+    /// Runs the actions `keymap` binds from now on, or those of
+    /// [`ContextMenu::default_keymap`] when `None`. A keymap other than the
+    /// one the menu runs forgets any sequence begun on it.
+    pub fn set_keymap(&mut self, keymap: Option<Arc<Keymap<ListAction>>>) {
+        self.keys.set(keymap);
+    }
+
+    /// Shows `items` below `anchor` from the next frame on, the cursor kept
+    /// where it is, or moved to the nearest enabled item.
+    pub fn set_items(&mut self, anchor: Point, items: Vec<MenuItem>) {
+        self.popup
+            .set_place(Placement::Below(anchor), size_of(&items));
+        self.list.set_count(items.len());
+        self.items = items;
+        self.settle(NEXT);
     }
 
     /// Answers a key by the action it is bound to; the moves skip disabled
@@ -359,6 +369,16 @@ impl Response for MenuResponse {
 // ========================================================================
 // Functions
 // ========================================================================
+
+/// The size of a menu of `items`, borders included.
+fn size_of(items: &[MenuItem]) -> Size {
+    let text_width = items.iter().map(MenuItem::width).max().unwrap_or(0);
+    let cells = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
+    Size::new(
+        cells(text_width).saturating_add(PADDING_ACROSS + BORDERS_ACROSS),
+        cells(items.len()).saturating_add(BORDERS_ACROSS),
+    )
+}
 
 /// The enabled item `delta` enabled items on from `from`, wrapping past
 /// either end, or `None` when no item is enabled.

@@ -147,7 +147,34 @@ files.refresh();
 
 Up, Down, and the page keys move as in a list. Right opens an item or steps into it, Left closes it or steps out, and Enter, a double click, or a click on the arrow opens and closes. Enter or a double click on an item that holds no others answers `TreeResponse::Activated` with its number.
 
-The `files` example is a small file browser built from the two.
+To ask for one file, [`FilePicker`] is the two put together, with the folder shown named above and Backspace going up from it. On the view tier it makes a dialog in one line, and `folders()` asks for a folder instead:
+
+```rust
+use std::path::PathBuf;
+
+use tuity::geometry::Size;
+use tuity::view::controls::file_picker;
+use tuity::view::{Element, Layer, layer};
+
+struct Editor {
+    asking: bool,
+    file: Option<PathBuf>,
+}
+
+fn open_dialog(folder: &str) -> Layer<'_, Editor> {
+    let picker = file_picker(folder)
+        .on_choose(|app: &mut Editor, path| {
+            app.file = Some(path);
+            app.asking = false;
+        })
+        .on_cancel(|app| app.asking = false);
+    let picker = Element::from(picker).autofocus().bordered("Open a file");
+    layer(picker, Size::new(60, 20)).modal()
+}
+# let _ = open_dialog(".");
+```
+
+The `files` example is a small file browser with such a dialog.
 
 ## Tabs
 
@@ -253,6 +280,7 @@ The list and the table look up their keys in a `Keymap<ListAction>`. Replace it 
 [`ColumnWidth`]: https://docs.rs/tuity/latest/tuity/widgets/enum.ColumnWidth.html
 [`Align`]: https://docs.rs/tuity/latest/tuity/widgets/enum.Align.html
 [`Tabs`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Tabs.html
+[`FilePicker`]: https://docs.rs/tuity/latest/tuity/widgets/struct.FilePicker.html
 [`FileTree`]: https://docs.rs/tuity/latest/tuity/widgets/struct.FileTree.html
 [`Tree`]: https://docs.rs/tuity/latest/tuity/widgets/struct.Tree.html
 [`TreeSource`]: https://docs.rs/tuity/latest/tuity/widgets/trait.TreeSource.html

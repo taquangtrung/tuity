@@ -63,6 +63,11 @@
 - Add `App::is_inspecting`, to show the elements under the pointer, the focus, and frame times.
 - Add `render_svg` to `testing`, to make a picture of a frame, and a `gallery` example.
 - Fix buttons, checkboxes, selects, and tabs drawing part of themselves outside an area with no rows.
+- Add `FilePicker`, to ask for a file or a folder, and `file_picker` on the view tier.
+- Add `context_menu` and `spinner` to the view tier.
+- Add `App::button`, for mouse buttons no element used, and `Control::dismissed`, for a popover closed by a press outside.
+- Add `right_click` to `TestWindow` and `TreeWindow`.
+- Add `set_items` and `set_keymap` to `ContextMenu`, and `set_root` and `with_only_folders` to `FileTree`.
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.

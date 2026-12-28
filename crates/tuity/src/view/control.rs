@@ -69,6 +69,10 @@ pub trait Control<A> {
         calls: &mut Calls<A>,
     ) -> bool;
 
+    /// Tells the control that a press outside closed the popover it opened on
+    /// its widget's id, queuing the callbacks that runs.
+    fn dismissed(&self, _widget: &mut Self::Widget, _calls: &mut Calls<A>) {}
+
     /// Draws the widget into `area`.
     fn draw(&self, widget: &mut Self::Widget, frame: &mut Frame<'_>, area: Rect, theme: &Theme);
 
@@ -112,6 +116,9 @@ pub(super) trait Node<A> {
         cx: &mut EventCx<'_>,
         calls: &mut Calls<A>,
     ) -> bool;
+
+    /// [`Control::dismissed`].
+    fn dismissed(&self, widget: &mut dyn Any, calls: &mut Calls<A>);
 
     /// [`Control::draw`].
     fn draw(&self, widget: &mut dyn Any, frame: &mut Frame<'_>, area: Rect, theme: &Theme);
@@ -245,6 +252,12 @@ impl<A, C: Control<A>> Node<A> for C {
         widget
             .downcast_mut()
             .is_some_and(|widget| Control::handle(self, widget, input, cx, calls))
+    }
+
+    fn dismissed(&self, widget: &mut dyn Any, calls: &mut Calls<A>) {
+        if let Some(widget) = widget.downcast_mut() {
+            Control::dismissed(self, widget, calls);
+        }
     }
 
     fn draw(&self, widget: &mut dyn Any, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {

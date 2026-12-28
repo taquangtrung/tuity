@@ -61,6 +61,12 @@ impl Popup {
         }
     }
 
+    /// Opens it at `placement`, `size` large, from the next frame on.
+    pub(super) fn set_place(&mut self, placement: Placement, size: Size) {
+        self.placement = placement;
+        self.size = size;
+    }
+
     /// The popup's id, its focus container.
     pub fn id(&self) -> WidgetId {
         self.id

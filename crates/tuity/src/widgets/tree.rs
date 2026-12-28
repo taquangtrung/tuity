@@ -143,6 +143,14 @@ impl Tree {
         }
     }
 
+    /// Moves the cursor to `node` of `source`, if it has a row.
+    pub(super) fn move_to(&mut self, source: &impl TreeSource, node: usize) {
+        self.refresh(source);
+        if let Some(row) = self.rows.iter().position(|row| row.node == node) {
+            self.list.state_mut().set_cursor(row);
+        }
+    }
+
     /// Makes the rows afresh when the source or what is open changed,
     /// keeping the cursor on its item, or when that is gone, on its row.
     fn refresh(&mut self, source: &impl TreeSource) {

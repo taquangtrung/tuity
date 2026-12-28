@@ -132,6 +132,11 @@ impl Store {
             let input = shifted(input, reached.shift);
             reached.node.handle(widget.as_mut(), &input, cx, &mut calls)
         });
+        for id in cx.focus().take_dismissed() {
+            if let (Some(reached), Some(widget)) = (nodes.get(&id), self.widgets.get_mut(&id)) {
+                reached.node.dismissed(widget.as_mut(), &mut calls);
+            }
+        }
         let used = used || self.scroll_under(input) || self.scroll_by_key(root, input, cx);
         Handled { calls, used }
     }

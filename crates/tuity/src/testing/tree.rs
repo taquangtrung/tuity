@@ -98,6 +98,12 @@ impl<A: App> TreeWindow<A> {
         self
     }
 
+    /// Presses and releases the right button at `point`.
+    pub fn right_click(&mut self, point: Point) -> &mut Self {
+        self.window.right_click(point);
+        self
+    }
+
     /// Moves the pointer to `point` with no button held.
     pub fn hover(&mut self, point: Point) -> &mut Self {
         self.window.hover(point);

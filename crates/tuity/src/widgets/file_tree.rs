@@ -31,6 +31,8 @@ const UNREADABLE: &str = " (cannot read)";
 pub struct FileTree {
     /// What was read so far.
     found: RefCell<Found>,
+    /// Whether only folders show.
+    only_folders: bool,
     /// The folder shown.
     root: PathBuf,
     /// Whether hidden files show.
@@ -77,10 +79,30 @@ impl FileTree {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             found: RefCell::default(),
+            only_folders: false,
             root: root.into(),
             shows_hidden: false,
             version: 0,
         }
+    }
+
+    /// This tree showing folders only.
+    #[must_use]
+    pub fn with_only_folders(mut self) -> Self {
+        self.only_folders = true;
+        self
+    }
+
+    /// Shows the files under `root` instead. The files met before keep their
+    /// numbers.
+    pub fn set_root(&mut self, root: impl Into<PathBuf>) {
+        self.root = root.into();
+        self.refresh();
+    }
+
+    /// Whether hidden files show.
+    pub fn shows_hidden(&self) -> bool {
+        self.shows_hidden
     }
 
     /// The folder shown.
@@ -120,6 +142,7 @@ impl FileTree {
                     path,
                 })
             })
+            .filter(|file| file.is_folder || !self.only_folders)
             .filter(|file| self.shows_hidden || !file.name().starts_with(HIDDEN_MARK))
             .collect();
         files.sort_by_cached_key(|file| {

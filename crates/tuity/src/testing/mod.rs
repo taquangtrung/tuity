@@ -125,6 +125,12 @@ impl<A: Application, S: Surface<Writer = Vec<u8>>> TestWindow<A, S> {
         self.send_input(button(point, false))
     }
 
+    /// Presses and releases the right button at `point`.
+    pub fn right_click(&mut self, point: Point) -> &mut Self {
+        self.send_input(button_of(PointerButton::Right, point, true))
+            .send_input(button_of(PointerButton::Right, point, false))
+    }
+
     /// Presses at `from`, drags to `to`, and releases there.
     pub fn drag(&mut self, from: Point, to: Point) -> &mut Self {
         self.send_input(button(from, true));
@@ -315,14 +321,19 @@ fn row_symbols(frame: &CellBuffer, y: u16) -> String {
         .collect()
 }
 
-/// A left button press or release at `point`.
-fn button(point: Point, pressed: bool) -> Input {
+/// A press or release of `button` at `point`.
+fn button_of(button: PointerButton, point: Point, pressed: bool) -> Input {
     Input::PointerButton(ButtonInput {
-        button: PointerButton::Left,
+        button,
         mods: Mods::NONE,
         position: point,
         pressed,
     })
+}
+
+/// A left button press or release at `point`.
+fn button(point: Point, pressed: bool) -> Input {
+    button_of(PointerButton::Left, point, pressed)
 }
 
 // ========================================================================

@@ -80,7 +80,7 @@ A trap keeps Tab inside a dialog:
 - `cx.focus().open_popover(id)` opens a popover: a trap that a press outside it dismisses. Collect dismissed popovers with `take_dismissed()` and close them.
 - `cx.focus().close_trap(id)` closes the trap and gives the focus back to the widget that had it.
 
-`examples/context_menu.rs` shows the whole cycle: it opens a popover on a click, dispatches input to the menu, and closes it on a choice, on Escape, or on a click outside.
+`examples/context_menu.rs` shows the whole cycle: it opens a popover on a click, dispatches input to the menu, and closes it on a choice, on Escape, or on a click outside. On the view tier, put `context_menu` in the tree while the menu is open and it does all of this itself; `App::button` hears the right click that opens it, as in `examples/files.rs`.
 
 [`FocusTree`]: https://docs.rs/tuity/latest/tuity/ui/struct.FocusTree.html
 [`EventCx::dispatch`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.dispatch

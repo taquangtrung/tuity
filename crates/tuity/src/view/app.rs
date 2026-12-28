@@ -1,8 +1,9 @@
 //! [`App`]: an app described by a view. [`run_app`] runs one: on each
 //! input it rebuilds the tree from the app's state, routes the input to
 //! the widget it reaches, drops the tree, runs the callbacks the input
-//! queued on the app, and hands a key nobody took to [`App::key`]; on each
-//! frame it rebuilds the tree and draws it.
+//! queued on the app, and hands a key nobody took to [`App::key`] and a
+//! button to [`App::button`]; on each frame it rebuilds the tree and draws
+//! it.
 //!
 //! [`ViewApp`] is that loop as an [`Application`], so a test, an async
 //! app's own `Driver`, or an inline viewport drives a view app exactly as
@@ -18,7 +19,7 @@ use super::element::Element;
 use super::inspector::Inspector;
 use super::store::Store;
 use crate::backend::TerminalError;
-use crate::input::Input;
+use crate::input::{ButtonInput, Input};
 use crate::runtime::{RunOptions, Waker, run};
 use crate::ui::{Application, Effect, EventCx, Frame, Response, Widget, WidgetId};
 use crate::widgets::{ScreenSelection, ScreenSelectionResponse, WordRule};
@@ -61,6 +62,12 @@ pub trait App: Sized + 'static {
 
     /// A key no element took: the app's keymap. Returns whether it used it.
     fn key(&mut self, _key: Key, _cx: &mut EventCx<'_>) -> bool {
+        false
+    }
+
+    /// A press or release of a mouse button no element took, such as a right
+    /// click to open a menu at. Returns whether it used it.
+    fn button(&mut self, _button: &ButtonInput, _cx: &mut EventCx<'_>) -> bool {
         false
     }
 
@@ -178,14 +185,15 @@ impl<A: App> Application for ViewApp<A> {
         }
         let ran = !handled.calls.is_empty();
         handled.calls.run(&mut self.app);
-        let key_used = match (handled.used, input) {
+        let app_used = match (handled.used, input) {
             (false, Input::Key(key)) => self.app.key(*key, cx),
+            (false, Input::PointerButton(button)) => self.app.button(button, cx),
             _ => false,
         };
         let resized = matches!(input, Input::Resized(_));
         let inspected = matches!(input, Input::PointerButton(_) | Input::PointerMoved(_))
             && self.app.is_inspecting();
-        if handled.used || ran || key_used || resized || inspected {
+        if handled.used || ran || app_used || resized || inspected {
             cx.request_redraw();
         }
         if self.app.should_quit() {
