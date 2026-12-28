@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 - Add `min` and `keep` to elements and `LayoutStyle`, to choose what gives way when room is short.
 - Add `List::row_at`, the row at a point of the screen.
 - Add `Transcript::scroll_to_block`, and `scroll_to` on the view tier, to jump to any block.
@@ -80,7 +82,9 @@
 - Add `Frame::color_depth`, the colours the terminal shows.
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
-- Add the `async_loop` example, an app that runs its own `select!` loop on tokio.
+- Add `run_async`, to run an app inside an async program on any async runtime.
+- Add `RunOptions::plain` and `PlainScreen`, output a screen reader can follow.
+- Ask Windows Terminal for its background and pictures in `TerminalTraits::probe`.
 - Fix escape sequences shown as text in a Windows console that was not reading them.
 - Fix a Windows console being drawn in 16 colours.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.

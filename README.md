@@ -76,7 +76,7 @@ fn main() -> Result<(), TerminalError> {
 }
 ```
 
-More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `suspend`, which opens an editor, `async_loop`, which runs its own `select!` loop on tokio, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
+More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `suspend`, which opens an editor, `async_loop`, which runs an app inside a tokio program, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
 
 ## Design
 
@@ -91,7 +91,8 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 - **Diffs.** `render_diff` shows a unified diff on bands to the right edge, with the changed words marked and optional line numbers.
 - **Scroll containers.** On the view tier, `scroll(child)` shows a slice of a tall or wide child, scrolled by the wheel and the Page keys, and Tab scrolls the focused control into view.
 - **Inline viewport.** An app can draw below the prompt and commit finished rows to the terminal's own scrollback.
-- **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`. A handler can lend the terminal to an editor or a shell and get it back.
+- **Output for screen readers.** With `RunOptions::plain`, finished text is printed once, in order, and only the line being typed is ever rewritten.
+- **The event loop included.** `run` owns the session, input, and frame pacing; `run_async` does the same inside an async program, on any async runtime, and `Driver` lets an app turn the loop itself. A handler can lend the terminal to an editor or a shell and get it back.
 - **Own types at the boundary.** No crossterm type appears in the public API.
 - **Pictures and charts.** `Image` draws by the kitty protocol, Sixel, or cells; `Sparkline` and `BarChart` draw small charts.
 - **Themes.** The theme can follow the terminal's background, be one of seven built in, or be read from a file. `NO_COLOR` is respected.
@@ -111,11 +112,11 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 
 ## Status
 
-Pre-release (0.0.1). The API may change between versions. Minimum supported Rust version: 1.88. Platform notes are in [Platform support](#platform-support).
+Version 0.1.0. The API may change between minor versions until 1.0. Minimum supported Rust version: 1.88. Platform notes are in [Platform support](#platform-support).
 
 ## Platform support
 
-Linux and macOS are the primary targets: CI runs the tests on both for every push and pull request. Windows support is experimental: CI lints it on every push but runs the tests only when started by hand, and Windows Terminal has not been checked by hand yet. Known gap: a native Windows app cannot ask the terminal for its background or for pictures, so `TerminalTraits::probe` finds neither. Apps in WSL can.
+Linux and macOS are the primary targets: CI runs the tests on both for every push and pull request. Windows support is experimental: CI lints it on every push but runs the tests only when started by hand, and Windows Terminal has not been checked by hand yet. Of the Windows consoles, only Windows Terminal is asked for its background and for pictures.
 
 ## License
 
