@@ -50,6 +50,13 @@ pub trait TranscriptSource {
         false
     }
 
+    /// The lines block `index` shows while folded, or `None` for one never
+    /// folded. The block starts folded, under a line saying how many more it
+    /// has, which a click unfolds; a block with only one more shows whole.
+    fn fold_lines(&self, _index: usize) -> Option<usize> {
+        None
+    }
+
     /// Whether there are no blocks.
     fn is_empty(&self) -> bool {
         self.len() == 0
@@ -83,5 +90,9 @@ impl<S: TranscriptSource> TranscriptSource for Tail<'_, S> {
 
     fn is_final(&self, index: usize) -> bool {
         self.source.is_final(self.start + index)
+    }
+
+    fn fold_lines(&self, index: usize) -> Option<usize> {
+        self.source.fold_lines(self.start + index)
     }
 }

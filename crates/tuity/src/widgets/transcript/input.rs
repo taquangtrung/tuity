@@ -140,6 +140,15 @@ impl Transcript {
             self.clear_selection();
             return TranscriptResponse::Ignored;
         };
+        if self
+            .blocks
+            .is_fold_line(position.index, position.offset.line)
+            && let Some(id) = self.blocks.id(position.index)
+        {
+            self.set_unfolded(id, !self.is_unfolded(id));
+            self.reveal_block(id);
+            return TranscriptResponse::FoldToggled(id);
+        }
         let granularity = Granularity::from_clicks(click_count);
         let ends = self.expand(source, position, granularity);
         self.selection.press(ends, granularity, point.y);

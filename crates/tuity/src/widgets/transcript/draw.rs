@@ -117,6 +117,9 @@ impl Transcript {
         }
         let layout_row = &block.layout.rows()[row];
         let line = layout_row.line;
+        if self.blocks.is_fold_line(index, line) {
+            return;
+        }
         let plain = block.text.lines[line].plain();
         let mut marks = Vec::new();
         for range in self.query.iter().flat_map(|query| query.matches_in(&plain)) {

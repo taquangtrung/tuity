@@ -8,6 +8,7 @@ use std::mem;
 use crate::style::Theme;
 use crate::text::{BlockId, CachedBlock, LayoutCache, Text};
 
+use super::folds::Folds;
 use super::rows::RowIndex;
 use super::selection::TextPosition;
 use super::source::TranscriptSource;
@@ -34,6 +35,8 @@ pub(super) const SWEEP_BLOCKS: usize = 8;
 pub(super) struct KnownBlocks {
     /// The wrapped blocks.
     cache: LayoutCache,
+    /// Which blocks are folded.
+    folds: Folds,
     /// Each block's id, by index.
     ids: Vec<BlockId>,
     /// The width each block's height was measured at, by index.
@@ -73,6 +76,7 @@ impl KnownBlocks {
     pub(super) fn new() -> Self {
         Self {
             cache: LayoutCache::new(),
+            folds: Folds::default(),
             ids: Vec::new(),
             measured: Vec::new(),
             measured_stats: (0, 0),
@@ -127,7 +131,7 @@ impl KnownBlocks {
             .flatten();
         match cached {
             Some(block) => block.text.clone(),
-            None => source.build(index, self.width, &self.theme),
+            None => self.build_text(source, index),
         }
     }
 
@@ -141,8 +145,50 @@ impl KnownBlocks {
         let (id, version) = (source.id(index), source.version(index));
         match self.cache.get_current(id, version, self.width) {
             Some(block) => Cow::Borrowed(&block.text),
-            None => Cow::Owned(source.build(index, self.width, &self.theme)),
+            None => Cow::Owned(self.build_text(source, index)),
         }
+    }
+
+    /// Block `index`'s text as the source has it now, with what a fold hides
+    /// and without the fold line.
+    pub(super) fn whole_text(&self, source: &impl TranscriptSource, index: usize) -> Cow<'_, Text> {
+        match source.fold_lines(index) {
+            Some(_) => Cow::Owned(source.build(index, self.width, &self.theme)),
+            None => self.current_text(source, index),
+        }
+    }
+
+    /// Block `index`'s text built afresh, folded unless it was unfolded.
+    fn build_text(&self, source: &impl TranscriptSource, index: usize) -> Text {
+        let mut text = source.build(index, self.width, &self.theme);
+        if let Some(shown) = source.fold_lines(index) {
+            self.folds
+                .fold(source.id(index), &mut text, shown, &self.theme);
+        }
+        text
+    }
+
+    /// Whether line `line` of block `index` is its fold line, as last built.
+    pub(super) fn is_fold_line(&self, index: usize, line: usize) -> bool {
+        self.id(index).is_some_and(|id| self.folds.is_marked(id))
+            && self
+                .built_at(index)
+                .is_some_and(|block| line + 1 == block.text.lines.len())
+    }
+
+    /// Whether block `id` is shown whole though its source folds it.
+    pub(super) fn is_unfolded(&self, id: BlockId) -> bool {
+        self.folds.is_unfolded(id)
+    }
+
+    /// Shows block `id` whole from its next build on, or folds it; returns
+    /// whether that is new.
+    pub(super) fn set_unfolded(&mut self, id: BlockId, unfolded: bool) -> bool {
+        let changed = self.folds.set_unfolded(id, unfolded);
+        if changed {
+            self.cache.retain(|known| known != id);
+        }
+        changed
     }
 
     /// Whether block `index` of `source` is no longer the block known
@@ -229,6 +275,7 @@ impl KnownBlocks {
             .map(|(index, id)| (*id, index))
             .collect();
         self.cache.retain(|id| indices.contains_key(&id));
+        self.folds.retain(|id| indices.contains_key(&id));
         MovedBlocks { indices, old_ids }
     }
 
@@ -289,10 +336,15 @@ impl KnownBlocks {
         index: usize,
         width: u16,
     ) -> &CachedBlock {
-        let theme = &self.theme;
+        let (id, theme, folds) = (source.id(index), &self.theme, &mut self.folds);
         self.cache
-            .get_or_build(source.id(index), source.version(index), width, |width| {
-                source.build(index, width, theme)
+            .get_or_build(id, source.version(index), width, |width| {
+                let mut text = source.build(index, width, theme);
+                if let Some(shown) = source.fold_lines(index) {
+                    let marked = folds.fold(id, &mut text, shown, theme);
+                    folds.mark(id, marked);
+                }
+                text
             })
     }
 }

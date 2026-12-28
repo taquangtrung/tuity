@@ -185,7 +185,7 @@ impl Transcript {
             if self.misses.contains(id, version, width) {
                 return None;
             }
-            let text = self.blocks.current_text(source, index);
+            let text = self.blocks.whole_text(source, index);
             let mut plain = String::new();
             let mut starts = text
                 .lines
@@ -221,6 +221,10 @@ impl Transcript {
             offset: position.offset,
             on_text: true,
         };
+        let shown = source.fold_lines(position.index);
+        if shown.is_some_and(|shown| position.offset.line >= shown) {
+            self.set_unfolded(hit.block, true);
+        }
         self.found = Some(position);
         self.target = Some(Target::Match(hit));
         Some(hit)

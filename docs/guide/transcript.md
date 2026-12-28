@@ -110,6 +110,16 @@ The transcript scrolls with the wheel, the arrow keys, Page Up and Page Down, Ho
 
 An app that draws over the bottom rows, as with a "more below" line, says how many with `set_covered_rows(rows)`. `reveal_block` and a search then stop clear of them, except at the end of the list.
 
+## Folding long blocks
+
+A block such as a tool's output can be long and seldom read. Return the number of lines to show from the source's `fold_lines(index)`, and the block starts folded, under a line such as `▸ 42 more lines`. A click on that line shows the block whole, and a click on the line then at its end folds it again; both answer `TranscriptResponse::FoldToggled(id)`.
+
+- `set_unfolded(id, true)` and `is_unfolded(id)` do the same from the app, for a key of its own.
+- A search reads the hidden lines too, and unfolds the block it finds a match in.
+- A copy holds only the lines shown, never the fold line.
+- A block that would hide a single line shows it instead.
+- In an inline viewport, a finished block goes to the scrollback as it is then, folded or not.
+
 ## Search
 
 `set_query(text)` marks every match in view in the theme's `Role::Accent` style, and an empty text ends the search. A query without capitals ignores case. `find_next(&source)` and `find_previous(&source)` go to the match after or before the current one, wrapping around the ends, and scroll it to the middle of the view unless it already shows:

@@ -17,6 +17,7 @@
 mod blocks;
 mod drag;
 mod draw;
+mod folds;
 mod input;
 mod layout;
 #[cfg(feature = "markdown")]
@@ -130,6 +131,8 @@ pub enum TranscriptResponse {
     Clicked(BlockHit),
     /// The selection was copied to the clipboard.
     Copied,
+    /// A click folded or unfolded this block.
+    FoldToggled(BlockId),
     /// The input was not for it.
     Ignored,
     /// It scrolled.
@@ -268,6 +271,20 @@ impl Transcript {
     /// [`Transcript::scroll_to_block`].
     pub fn reveal_block(&mut self, id: BlockId) {
         self.target = Some(Target::Reveal(id));
+    }
+
+    /// Shows block `id` whole, or folds it again to the lines
+    /// [`TranscriptSource::fold_lines`] says; ask for a frame. Any selection
+    /// goes. It does nothing to a block the source never folds.
+    pub fn set_unfolded(&mut self, id: BlockId, unfolded: bool) {
+        if self.blocks.set_unfolded(id, unfolded) {
+            self.selection.clear();
+        }
+    }
+
+    /// Whether block `id` was unfolded, by a click, a search, or the app.
+    pub fn is_unfolded(&self, id: BlockId) -> bool {
+        self.blocks.is_unfolded(id)
     }
 
     /// Counts the last `rows` rows of the view as covered from now on, as
@@ -491,6 +508,7 @@ mod tests {
         builds: Cell<usize>,
         finals: usize,
         gap: u16,
+        fold: Option<usize>,
         items: Vec<(u64, u64, String)>,
         link: Option<&'static str>,
     }
@@ -504,6 +522,7 @@ mod tests {
                 builds: Cell::new(0),
                 finals: 0,
                 gap: 0,
+                fold: None,
                 items,
                 link: None,
             }
@@ -537,6 +556,10 @@ mod tests {
 
         fn is_final(&self, index: usize) -> bool {
             index < self.finals
+        }
+
+        fn fold_lines(&self, _index: usize) -> Option<usize> {
+            self.fold
         }
     }
 
@@ -636,6 +659,82 @@ mod tests {
             mods: Mods::NONE,
             position: Point::new(x, y),
         })
+    }
+
+    /// One block of the lines `l0` to `l5`, folded to two.
+    fn folded() -> Blocks {
+        let mut source = Blocks::new(1);
+        source.items[0].2 = (0..6)
+            .map(|n| format!("l{n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        source.fold = Some(2);
+        source
+    }
+
+    #[test]
+    fn test_a_click_on_the_fold_line_shows_the_block_whole_and_another_folds_it() {
+        let source = folded();
+        let mut harness = Harness::new(Size::new(20, 8));
+        assert_eq!(
+            harness.draw(&source)[..4],
+            ["l0", "l1", "▸ 4 more lines", ""]
+        );
+        let toggled = TranscriptResponse::FoldToggled(BlockId(0));
+        assert_eq!(harness.input(&source, button(3, 2, true), 1), toggled);
+        harness.input(&source, button(3, 2, false), 1);
+        assert_eq!(harness.draw(&source)[5..], ["l5", "▾ fewer lines", ""]);
+        assert_eq!(harness.input(&source, button(3, 6, true), 1), toggled);
+        assert_eq!(harness.draw(&source)[2], "▸ 4 more lines");
+    }
+
+    #[test]
+    fn test_unfolding_a_block_taller_than_the_view_keeps_its_first_line_in_view() {
+        let mut source = folded();
+        source.items.insert(0, (9, 0, String::from("before")));
+        let mut harness = Harness::new(Size::new(20, 4));
+        assert_eq!(harness.draw(&source)[3], "▸ 4 more lines");
+        harness.input(&source, button(0, 3, true), 1);
+        assert_eq!(harness.draw(&source)[0], "l0");
+    }
+
+    #[test]
+    fn test_a_fold_hiding_a_single_line_shows_it_instead() {
+        let mut source = folded();
+        source.fold = Some(5);
+        let mut harness = Harness::new(Size::new(20, 7));
+        assert_eq!(harness.draw(&source)[5..], ["l5", ""]);
+    }
+
+    #[test]
+    fn test_a_search_finds_a_folded_line_and_unfolds_its_block() {
+        let source = folded();
+        let mut harness = Harness::new(Size::new(20, 8));
+        harness.draw(&source);
+        harness.transcript.set_query("more");
+        let found = harness.transcript.find_next(&source);
+        assert_eq!(found, None, "the fold line is not the app's text");
+        harness.transcript.set_query("l1");
+        assert!(harness.transcript.find_next(&source).is_some());
+        assert!(
+            !harness.transcript.is_unfolded(BlockId(0)),
+            "in view already"
+        );
+        harness.transcript.set_query("l4");
+        let hit = harness.transcript.find_next(&source).expect("a match");
+        assert_eq!(hit.offset.line, 4);
+        assert_eq!(harness.draw(&source)[4], "l4");
+    }
+
+    #[test]
+    fn test_a_copy_of_a_folded_block_leaves_the_fold_line_out() {
+        let source = folded();
+        let mut harness = Harness::new(Size::new(20, 8));
+        harness.draw(&source);
+        harness.input(&source, button(0, 0, true), 1);
+        harness.input(&source, drag(10, 2), 1);
+        let copied = harness.transcript.selected_text(&source);
+        assert_eq!(copied.as_deref(), Some("l0\nl1"));
     }
 
     #[test]
