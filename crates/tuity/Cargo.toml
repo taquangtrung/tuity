@@ -32,6 +32,9 @@ unicode-width.workspace = true
 rustix.workspace = true
 signal-hook.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+crossterm_winapi.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

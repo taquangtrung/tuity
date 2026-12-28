@@ -18,18 +18,31 @@ use super::graphics::{Graphics, GraphicsProtocol};
 /// could be shown by the kitty protocol, the size of a cell in pixels, then
 /// for the primary device attributes (DA1), which every terminal answers,
 /// last.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c";
 
 /// How long the answers are waited for, at most. Only a terminal that does
 /// not answer DA1 takes this long; answers coming later would be read as
 /// keys, so it is generous.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The bytes read at a time.
 #[cfg(unix)]
 const READ_BYTES: usize = 256;
+
+/// Set by Windows Terminal, the one Windows console asked: an older one may
+/// print the question.
+#[cfg(windows)]
+const WINDOWS_TERMINAL: &str = "WT_SESSION";
+
+/// The pause between two looks at whether an answer came.
+#[cfg(windows)]
+const ANSWER_POLL: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// The console mode in which answers come as the terminal sent them.
+#[cfg(windows)]
+const VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
 
 /// What starts the answer to the background question.
 const BACKGROUND_REPLY: &str = "\x1b]11;";
@@ -150,8 +163,72 @@ fn ask() -> String {
     String::from_utf8_lossy(&answers).into_owned()
 }
 
-/// Elsewhere there is no way to read answers beside the console's events.
-#[cfg(not(unix))]
+/// Sends [`QUERY`] to Windows Terminal and reads what comes back; nothing
+/// when the console cannot be used.
+#[cfg(windows)]
+fn ask() -> String {
+    use std::io::{self, IsTerminal};
+
+    let can_answer = env::var_os(WINDOWS_TERMINAL).is_some()
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && crossterm::ansi_support::supports_ansi();
+    match can_answer {
+        true => ask_console().unwrap_or_default(),
+        false => String::new(),
+    }
+}
+
+/// Asks the console, its input mode changed only meanwhile.
+#[cfg(windows)]
+fn ask_console() -> std::io::Result<String> {
+    use std::io::{self, Write};
+
+    use crossterm_winapi::{Console, ConsoleMode, Handle};
+
+    let mode = ConsoleMode::from(Handle::current_in_handle()?);
+    let before = mode.mode()?;
+    mode.set_mode(before | VIRTUAL_TERMINAL_INPUT)?;
+    let mut stdout = io::stdout();
+    let answers = stdout
+        .write_all(QUERY)
+        .and_then(|()| stdout.flush())
+        .and_then(|()| read_answers(&Console::from(Handle::current_in_handle()?)));
+    mode.set_mode(before)?;
+    answers
+}
+
+/// Reads the characters `console` gets until [`is_answered`] or
+/// [`ANSWER_TIMEOUT`] passes.
+#[cfg(windows)]
+fn read_answers(console: &crossterm_winapi::Console) -> std::io::Result<String> {
+    use std::thread;
+    use std::time::Instant;
+
+    use crossterm_winapi::InputRecord;
+
+    let deadline = Instant::now() + ANSWER_TIMEOUT;
+    let mut units = Vec::new();
+    loop {
+        // Never waits: it returns at once when nothing has come.
+        for record in console.read_console_input()? {
+            if let InputRecord::KeyEvent(key) = record
+                && key.key_down
+                && key.u_char != 0
+            {
+                units.push(key.u_char);
+            }
+        }
+        let answers = String::from_utf16_lossy(&units);
+        if is_answered(&answers) || Instant::now() >= deadline {
+            return Ok(answers);
+        }
+        thread::sleep(ANSWER_POLL);
+    }
+}
+
+/// Elsewhere there is no terminal to ask.
+#[cfg(not(any(unix, windows)))]
 fn ask() -> String {
     String::new()
 }
@@ -186,7 +263,7 @@ fn read_answers() -> Vec<u8> {
 }
 
 /// Whether `answers` holds the whole answer to DA1, the last one asked.
-#[cfg(any(unix, test))]
+#[cfg(any(unix, windows, test))]
 fn is_answered(answers: &str) -> bool {
     attributes(answers).is_some()
 }

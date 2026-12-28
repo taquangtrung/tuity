@@ -16,6 +16,8 @@ version = "0.0.1"
 [workspace.dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 crossterm = "0.29"
+# The version crossterm uses.
+crossterm_winapi = "0.9.1"
 futures-core = "0.3"
 proptest = "1.7"
 pulldown-cmark = { version = "0.13", default-features = false }
