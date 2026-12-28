@@ -133,7 +133,7 @@ A style is a text colour, `on` and a background, and any of `bold`, `dim`, `ital
 
 An [`Image`] holds the pixels of a picture, four bytes each. Tuity reads no image files, so decode one with a crate such as `image` and hand over the bytes. Keep the image in the app: a clone shares the pixels, but a new one each frame is sent to the terminal again.
 
-A picture is always drawn as cells holding two pixels each, which any terminal shows. Give the options what the terminal said it can do, and a fullscreen app draws it in full detail instead: by the kitty protocol, or by Sixel in terminals such as xterm, iTerm2, foot, and Windows Terminal.
+A picture is always drawn as cells holding two pixels each, which any terminal shows. Give the options what the terminal said it can do, and a fullscreen app draws it in full detail instead: by the kitty protocol, or by Sixel in terminals such as xterm, iTerm2, foot, and, from WSL, Windows Terminal.
 
 ```rust,no_run
 use tuity::backend::TerminalTraits;

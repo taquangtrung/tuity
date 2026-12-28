@@ -115,7 +115,7 @@ Pre-release (0.0.1). The API may change between versions. Minimum supported Rust
 
 ## Platform support
 
-Linux and macOS are the primary targets: CI runs the tests on both for every push and pull request. Windows support is experimental: CI runs there only when started by hand, and Windows Terminal has not been checked by hand yet.
+Linux and macOS are the primary targets: CI runs the tests on both for every push and pull request. Windows support is experimental: CI lints it on every push but runs the tests only when started by hand, and Windows Terminal has not been checked by hand yet. Known gap: a native Windows app cannot ask the terminal for its background or for pictures, so `TerminalTraits::probe` finds neither. Apps in WSL can.
 
 ## License
 
