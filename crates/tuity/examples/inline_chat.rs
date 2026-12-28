@@ -3,8 +3,10 @@
 //! scrollback as soon as more text can no longer change them, even while the
 //! reply still streams. Only the reply's last blocks, the editor, and the
 //! status line are redrawn, and the chat stays in the scrollback after the
-//! app exits. Run with `cargo run --example inline_chat --features markdown`.
+//! app exits. Run with `cargo run --example inline_chat --features markdown`,
+//! and with `-- --plain` after it for output a screen reader can follow.
 
+use std::env;
 use std::thread;
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ const LOG: WidgetId = WidgetId::new("log");
 const STATUS: WidgetId = WidgetId::new("status");
 /// The most rows the live region takes.
 const MAX_ROWS: u16 = 12;
+/// Asks for output a screen reader can follow.
+const PLAIN_FLAG: &str = "--plain";
 /// The pause between two streamed words.
 const WORD_DELAY: Duration = Duration::from_millis(40);
 /// What every reply streams, as Markdown.
@@ -160,7 +164,11 @@ fn new_chat(waker: Option<Waker<String>>) -> Chat {
 }
 
 fn main() -> Result<(), TerminalError> {
-    run(RunOptions::inline(MAX_ROWS), |waker| new_chat(Some(waker))).map(drop)
+    let options = match env::args().any(|argument| argument == PLAIN_FLAG) {
+        true => RunOptions::plain(),
+        false => RunOptions::inline(MAX_ROWS),
+    };
+    run(options, |waker| new_chat(Some(waker))).map(drop)
 }
 
 // ========================================================================

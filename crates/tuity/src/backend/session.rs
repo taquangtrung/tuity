@@ -162,6 +162,9 @@ pub enum Viewport {
     /// A live region below the shell's prompt, with finished rows left in
     /// the terminal's own scrollback.
     Inline(InlineOptions),
+    /// Finished rows printed once as plain text, above the line being
+    /// typed, for a screen reader.
+    Plain,
 }
 
 /// How an inline viewport is bounded.

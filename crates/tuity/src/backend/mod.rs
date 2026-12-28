@@ -9,6 +9,7 @@ mod inline;
 mod input;
 pub(crate) mod osc;
 mod output;
+mod plain;
 mod probe;
 mod session;
 mod sixel;
@@ -21,6 +22,7 @@ pub use input::InputReader;
 #[cfg(feature = "event-stream")]
 pub use input::{InputStream, input_stream};
 pub use output::Screen;
+pub use plain::PlainScreen;
 pub use probe::TerminalTraits;
 #[cfg(unix)]
 pub use session::stop_process;

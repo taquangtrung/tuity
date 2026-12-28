@@ -6,7 +6,7 @@
 //! terminal session and input reader; an async app drives a [`Driver`]
 //! from its own `select!` instead, so tuity needs no async runtime.
 
-use std::io;
+use std::io::{self, Stdout};
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,8 +15,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::backend::{
-    Graphics, InlineOptions, InlineScreen, InputReader, MouseMode, Screen, SessionOptions, Surface,
-    TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
+    Graphics, InlineOptions, InlineScreen, InputReader, MouseMode, PlainScreen, Screen,
+    SessionOptions, Surface, TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
 };
 use crate::cell::CellBuffer;
 use crate::geometry::Size;
@@ -471,6 +471,17 @@ impl RunOptions {
         }
     }
 
+    /// Options for a screen reader: finished rows are printed once, as
+    /// plain text, above the line being typed, and nothing else is drawn.
+    /// See [`PlainScreen`].
+    pub fn plain() -> Self {
+        Self {
+            session: SessionOptions::inline(),
+            viewport: Viewport::Plain,
+            ..Self::default()
+        }
+    }
+
     /// These options with the terminal reporting `mouse`; pass
     /// [`MouseMode::AllMotion`] for hover effects.
     #[must_use]
@@ -568,26 +579,53 @@ where
         input = sender.map(InputThread::start);
         session.size()
     };
+    let out = io::stdout();
     let result = match options.viewport {
-        Viewport::Inline(inline) => {
-            let screen = InlineScreen::new(io::stdout(), size, depth, inline)
-                .with_hyperlinks(options.session.hyperlinks);
+        Viewport::Fullscreen => {
+            let screen = fullscreen_screen(out, size, depth, options);
             run_driver(app, screen, options, &receiver, &mut suspend)
         }
-        Viewport::Fullscreen => run_driver(
-            app,
-            Screen::new(io::stdout(), size, depth)
-                .with_graphics(options.graphics)
-                .with_hyperlinks(options.session.hyperlinks),
-            options,
-            &receiver,
-            &mut suspend,
-        ),
+        Viewport::Inline(inline) => {
+            let screen = inline_screen(out, size, depth, options, inline);
+            run_driver(app, screen, options, &receiver, &mut suspend)
+        }
+        Viewport::Plain => {
+            let screen = plain_screen(out, size);
+            run_driver(app, screen, options, &receiver, &mut suspend)
+        }
     };
     // The thread must stop reading stdin before the terminal is restored.
     input.map(InputThread::stop);
     drop(session);
     result
+}
+
+/// The screen of a fullscreen app.
+fn fullscreen_screen(
+    out: Stdout,
+    size: Size,
+    depth: ColorDepth,
+    options: RunOptions,
+) -> Screen<Stdout> {
+    Screen::new(out, size, depth)
+        .with_graphics(options.graphics)
+        .with_hyperlinks(options.session.hyperlinks)
+}
+
+/// The screen of an app in an `inline` viewport.
+fn inline_screen(
+    out: Stdout,
+    size: Size,
+    depth: ColorDepth,
+    options: RunOptions,
+    inline: InlineOptions,
+) -> InlineScreen<Stdout> {
+    InlineScreen::new(out, size, depth, inline).with_hyperlinks(options.session.hyperlinks)
+}
+
+/// The screen of an app in a plain viewport.
+fn plain_screen(out: Stdout, size: Size) -> PlainScreen<Stdout> {
+    PlainScreen::new(out, size)
 }
 
 /// Runs `app` on `screen` until it quits, finishes the driver, leaves the

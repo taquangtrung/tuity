@@ -34,7 +34,7 @@ pub(super) const SYNC_END: &[u8] = b"\x1b[?2026l";
 pub(super) const CURSOR_HIDE: &[u8] = b"\x1b[?25l";
 
 /// Shows the cursor.
-const CURSOR_SHOW: &[u8] = b"\x1b[?25h";
+pub(super) const CURSOR_SHOW: &[u8] = b"\x1b[?25h";
 
 /// Moves home and erases the whole screen.
 const CLEAR_SCREEN: &[u8] = b"\x1b[H\x1b[2J";
