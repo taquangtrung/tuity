@@ -1,7 +1,7 @@
 # Day-to-day targets, the same gate CI runs (.github/workflows/ci.yml):
 # `make ci` runs all of it locally. `make pre-publish` and `make publish`
 # release the `tuity` crate.
-.PHONY: build test lint fmt check doc examples gallery features msrv ci publish-checks pre-publish publish clean
+.PHONY: build test lint fmt check doc examples gallery features msrv package ci publish-checks pre-publish publish clean
 
 # The features CI builds with: `testing` for the headless windows,
 # `event-stream` for the async input stream, and `syntax` for the Markdown
@@ -18,7 +18,7 @@ build:
 	cargo build -p tuity
 
 test:
-	cargo test --workspace --features tuity/testing,tuity/syntax
+	cargo test --workspace --features $(FEATURES)
 
 lint:
 	cargo clippy --workspace --all-targets --features $(FEATURES) -- -D warnings
@@ -31,10 +31,10 @@ check:
 	$(MAKE) lint
 
 doc:
-	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features tuity/testing,tuity/event-stream,tuity/syntax
+	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features $(FEATURES)
 
 examples:
-	cargo build -p tuity --examples --features testing,syntax
+	cargo build -p tuity --examples --features $(FEATURES)
 
 # Draws the README's pictures again.
 gallery:
@@ -50,7 +50,12 @@ features:
 msrv:
 	cargo +$(MSRV) check -p tuity --all-targets --features $(FEATURES)
 
-ci: check test examples doc features msrv
+# The crate packaged and built from the package alone, so a file missing from
+# `include` fails here. Works on uncommitted changes too.
+package:
+	cargo package -p tuity --all-features --allow-dirty
+
+ci: check test examples doc features msrv package
 
 # Where `pre-publish` records the commit it passed on. The tree must be clean
 # to get there, so the commit names exactly what was checked.
