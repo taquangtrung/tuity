@@ -63,6 +63,7 @@
 - Add `App::is_inspecting`, to show the elements under the pointer, the focus, and frame times.
 - Add `render_svg` to `testing`, to make a picture of a frame, and a `gallery` example.
 - Fix buttons, checkboxes, selects, and tabs drawing part of themselves outside an area with no rows.
+- Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
 - Fix a copied transcript selection holding the old text of a block changed off screen.

@@ -11,6 +11,7 @@ pub(crate) mod osc;
 mod output;
 mod probe;
 mod session;
+mod sixel;
 mod surface;
 
 pub use error::TerminalError;
