@@ -1,7 +1,7 @@
 //! An app in a real terminal, started from a real shell: what it does to the
 //! terminal when it gives it up, which no in-memory screen shows.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use std::env;
 use std::fs::{File, OpenOptions};
@@ -29,6 +29,29 @@ const APP_VARIABLE: &str = "TUITY_TERMINAL_TEST_APP";
 
 /// How long to wait for the terminal to show something.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The command that starts a shell with the terminal as its own: `setsid`
+/// makes the terminal given the shell's, `script` gives it another.
+#[cfg(target_os = "linux")]
+const SHELL: [&str; 7] = [
+    "setsid",
+    "--ctty",
+    "--wait",
+    "bash",
+    "--norc",
+    "--noprofile",
+    "-i",
+];
+#[cfg(target_os = "macos")]
+const SHELL: [&str; 7] = [
+    "script",
+    "-q",
+    "/dev/null",
+    "bash",
+    "--norc",
+    "--noprofile",
+    "-i",
+];
 
 /// What the shell shows when it is ready.
 const PROMPT: &str = "READY> ";
@@ -103,24 +126,29 @@ impl Shell {
         let user = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&user).unwrap();
         unlockpt(&user).unwrap();
+        let path = ptsname(&user, Vec::new()).unwrap().into_string().unwrap();
+        let shown = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
         let size = Winsize {
             ws_col: 40,
             ws_row: 10,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        tcsetwinsize(&user, size).unwrap();
-        let path = ptsname(&user, Vec::new()).unwrap().into_string().unwrap();
-        let open = || OpenOptions::new().read(true).write(true).open(&path);
-        let child = Command::new("setsid")
-            .args(["--ctty", "--wait", "bash", "--norc", "--noprofile", "-i"])
+        // macOS sizes a terminal only at the end a program shows itself on.
+        tcsetwinsize(&shown, size).unwrap();
+        let child = Command::new(SHELL[0])
+            .args(&SHELL[1..])
             .env(APP_VARIABLE, "1")
             .env("HISTFILE", "/dev/null")
             .env("PS1", PROMPT)
             .env("TERM", "xterm-256color")
-            .stdin(open().unwrap())
-            .stdout(open().unwrap())
-            .stderr(open().unwrap())
+            .stdin(shown.try_clone().unwrap())
+            .stdout(shown.try_clone().unwrap())
+            .stderr(shown)
             .spawn()
             .unwrap();
         let terminal = File::from(user);

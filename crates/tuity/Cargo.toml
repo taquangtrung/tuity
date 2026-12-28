@@ -35,7 +35,7 @@ signal-hook.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
 rustix = { workspace = true, features = ["pty", "termios"] }
 
 [package.metadata.docs.rs]
