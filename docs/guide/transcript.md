@@ -112,9 +112,10 @@ An app that draws over the bottom rows, as with a "more below" line, says how ma
 
 ## Folding long blocks
 
-A block such as a tool's output can be long and seldom read. Return the number of lines to show from the source's `fold_lines(index)`, and the block starts folded, under a line such as `▸ 42 more lines`. A click on that line shows the block whole, and a click on the line then at its end folds it again; both answer `TranscriptResponse::FoldToggled(id)`.
+A block such as a tool's output can be long and seldom read. Return the number of lines to show from the source's `fold_lines(index)`, and the block starts folded, under a line such as `▸ 42 more lines`. A click on that line shows the block whole, and a click on the line then at its end folds it again; both answer `TranscriptResponse::FoldToggled`, and `folds_toggled()` names the blocks.
 
-- `set_unfolded(id, true)` and `is_unfolded(id)` do the same from the app, for a key of its own.
+- **Enter**, in a focused transcript, unfolds every folded block in view, or folds them when none is. Bind `ScrollAction::ToggleFolds` to another key to move it. When no block in view folds, the key is left for the app.
+- `set_unfolded(id, true)` and `is_unfolded(id)` do the same from the app.
 - A search reads the hidden lines too, and unfolds the block it finds a match in.
 - A copy holds only the lines shown, never the fold line.
 - A block that would hide a single line shows it instead.

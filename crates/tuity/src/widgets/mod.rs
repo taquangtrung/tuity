@@ -61,7 +61,7 @@ pub use toasts::{Toast, ToastStack, Toasts};
 #[cfg(feature = "markdown")]
 pub use transcript::MarkdownLog;
 pub use transcript::{
-    BlockHit, Granularity, Selection, TextPosition, Transcript, TranscriptResponse,
+    BlockFold, BlockHit, Granularity, Selection, TextPosition, Transcript, TranscriptResponse,
     TranscriptSource,
 };
 pub use tree::{Tree, TreeResponse, TreeSource};

@@ -74,7 +74,8 @@
 - Draw without colours when `NO_COLOR` is set or `TERM` is `dumb`: `ColorDepth::Monochrome`, `Theme::without_color`.
 - Draw pictures in characters of different weight on a terminal without colours.
 - Add `Column::sortable`, `Table::set_sort`, and `sort` and `on_sort` on the view tier, to sort a table by its titles.
-- Add `TranscriptSource::fold_lines`, to fold long blocks until clicked, and `Transcript::set_unfolded`.
+- Add `TranscriptSource::fold_lines`, to fold long blocks until a click or Enter, and `Transcript::set_unfolded`.
+- Add `on_fold` to the view tier's transcript, and `ScrollAction::ToggleFolds`.
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.

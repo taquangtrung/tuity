@@ -71,6 +71,8 @@ pub struct Transcript {
     found: Option<TextPosition>,
     /// Its widget id.
     id: WidgetId,
+    /// The blocks the last input folded or unfolded.
+    folds_toggled: Vec<BlockFold>,
     /// The app's keymap, or [`Transcript::default_keymap`], and the
     /// sequence begun on it.
     keys: Bindings<ScrollAction>,
@@ -102,6 +104,15 @@ pub struct BlockHit {
     pub on_text: bool,
 }
 
+/// A block folded or unfolded by the user.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct BlockFold {
+    /// The block's id.
+    pub block: BlockId,
+    /// Whether it now shows whole.
+    pub unfolded: bool,
+}
+
 /// What a draw scrolls to, once it knows the rows around it.
 #[derive(Clone, Copy, Debug)]
 enum Target {
@@ -131,8 +142,9 @@ pub enum TranscriptResponse {
     Clicked(BlockHit),
     /// The selection was copied to the clipboard.
     Copied,
-    /// A click folded or unfolded this block.
-    FoldToggled(BlockId),
+    /// A click or a key folded or unfolded blocks:
+    /// [`Transcript::folds_toggled`].
+    FoldToggled,
     /// The input was not for it.
     Ignored,
     /// It scrolled.
@@ -206,6 +218,7 @@ impl Transcript {
             focused: false,
             followed: None,
             found: None,
+            folds_toggled: Vec::new(),
             id,
             keys: Bindings::new(),
             misses: Misses::default(),
@@ -218,7 +231,8 @@ impl Transcript {
     }
 
     /// The keys a focused transcript binds unless given a keymap: Up,
-    /// Down, PageUp, PageDown, Home, End, and Escape to drop the selection.
+    /// Down, PageUp, PageDown, Home, End, Escape to drop the selection, and
+    /// Enter to unfold or fold the blocks in view.
     /// A copy, for the app to change and hand to [`Transcript::keymap`].
     pub fn default_keymap() -> Keymap<ScrollAction> {
         let plain = |code| Key::new(code, Mods::NONE);
@@ -230,6 +244,7 @@ impl Transcript {
             (plain(KeyCode::Home), ScrollAction::Top),
             (plain(KeyCode::End), ScrollAction::Bottom),
             (plain(KeyCode::Escape), ScrollAction::ClearSelection),
+            (plain(KeyCode::Enter), ScrollAction::ToggleFolds),
         ])
     }
 
@@ -285,6 +300,12 @@ impl Transcript {
     /// Whether block `id` was unfolded, by a click, a search, or the app.
     pub fn is_unfolded(&self, id: BlockId) -> bool {
         self.blocks.is_unfolded(id)
+    }
+
+    /// The blocks the last input folded or unfolded, top first, for an app
+    /// that keeps track of them; a search unfolding a block is not one.
+    pub fn folds_toggled(&self) -> &[BlockFold] {
+        &self.folds_toggled
     }
 
     /// Counts the last `rows` rows of the view as covered from now on, as
@@ -680,12 +701,45 @@ mod tests {
             harness.draw(&source)[..4],
             ["l0", "l1", "▸ 4 more lines", ""]
         );
-        let toggled = TranscriptResponse::FoldToggled(BlockId(0));
+        let toggled = TranscriptResponse::FoldToggled;
         assert_eq!(harness.input(&source, button(3, 2, true), 1), toggled);
         harness.input(&source, button(3, 2, false), 1);
         assert_eq!(harness.draw(&source)[5..], ["l5", "▾ fewer lines", ""]);
         assert_eq!(harness.input(&source, button(3, 6, true), 1), toggled);
         assert_eq!(harness.draw(&source)[2], "▸ 4 more lines");
+    }
+
+    #[test]
+    fn test_enter_unfolds_every_folded_block_in_view_then_folds_them() {
+        let mut source = folded();
+        let (_, _, text) = source.items[0].clone();
+        source.items = (0..3).map(|id| (id, 0, text.clone())).collect();
+        source.items[1].2 = String::from("short");
+        let mut harness = Harness::new(Size::new(20, 20));
+        harness.draw(&source);
+        harness.transcript.lend(&source).set_focused(true);
+        let enter = Input::Key(Key::new(KeyCode::Enter, Mods::NONE));
+        // One is open already: the key opens the rest, not both ways.
+        harness.transcript.set_unfolded(BlockId(0), true);
+        harness.draw(&source);
+        let answer = harness.input(&source, enter.clone(), 1);
+        assert_eq!(answer, TranscriptResponse::FoldToggled);
+        let fold = |block, unfolded| BlockFold {
+            block: BlockId(block),
+            unfolded,
+        };
+        assert_eq!(harness.transcript.folds_toggled(), [fold(2, true)]);
+        harness.draw(&source);
+        harness.input(&source, enter.clone(), 1);
+        let both = [fold(0, false), fold(2, false)];
+        assert_eq!(harness.transcript.folds_toggled(), both);
+        source.fold = None;
+        source.items.truncate(2);
+        source.items[0].1 += 1;
+        harness.draw(&source);
+        let unused = harness.input(&source, enter, 1);
+        assert_eq!(unused, TranscriptResponse::Ignored, "nothing folds");
+        assert!(harness.transcript.folds_toggled().is_empty());
     }
 
     #[test]

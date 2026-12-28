@@ -166,7 +166,7 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |
 | `list(source)` | rows of a lent source, `.multi_select(true)` | `on_activate(index)`, `on_move`, `on_toggle(index)` |
 | `table(source, &columns)` | a header and rows of a lent source, `.multi_select(true)`, `.sort(order)` | `on_activate(index)`, `on_move`, `on_sort(order)`, `on_toggle(index)` |
-| `transcript(source)` | blocks of a lent source | `on_click(hit)`, `.copy_on_select()`, `.scroll_to(id)`, `.search(query)` |
+| `transcript(source)` | blocks of a lent source, folded by its `fold_lines` | `on_click(hit)`, `on_fold(fold)`, `.copy_on_select()`, `.scroll_to(id)`, `.search(query)` |
 | `status_line().left(segment).right(segment)` | segments dropped by priority | nothing |
 | `rule(title)` | a line across its row | nothing |
 | `progress(ratio)` | a bar with its percent, or a moving block for `None`; `.label(text)` | nothing |

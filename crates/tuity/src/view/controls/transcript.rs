@@ -11,7 +11,9 @@ use crate::text::BlockId;
 use crate::input::Input;
 use crate::ui::{Effect, EventCx, Frame, Widget, WidgetId};
 use crate::view::{Callback, Calls, Control, Element};
-use crate::widgets::{BlockHit, ScrollAction, Transcript, TranscriptResponse, TranscriptSource};
+use crate::widgets::{
+    BlockFold, BlockHit, ScrollAction, Transcript, TranscriptResponse, TranscriptSource,
+};
 
 // ========================================================================
 // Data Structures
@@ -26,6 +28,8 @@ pub struct TranscriptControl<'a, A, S> {
     keymap: Option<Arc<Keymap<ScrollAction>>>,
     /// What a single click on a block runs.
     on_click: Option<Callback<A, BlockHit>>,
+    /// What folding or unfolding a block runs.
+    on_fold: Option<Callback<A, BlockFold>>,
     /// The text searched for, empty for none.
     query: &'a str,
     /// The block to scroll to when it changes.
@@ -43,6 +47,14 @@ impl<'a, A, S> TranscriptControl<'a, A, S> {
     #[must_use]
     pub fn on_click(mut self, apply: impl Fn(&mut A, BlockHit) + 'static) -> Self {
         self.on_click = Some(Callback::new(apply));
+        self
+    }
+
+    /// Runs `apply` on the app for each block a click or a key folded or
+    /// unfolded.
+    #[must_use]
+    pub fn on_fold(mut self, apply: impl Fn(&mut A, BlockFold) + 'static) -> Self {
+        self.on_fold = Some(Callback::new(apply));
         self
     }
 
@@ -107,6 +119,11 @@ impl<A: 'static, S: TranscriptSource> Control<A> for TranscriptControl<'_, A, S>
         let released = matches!(input, Input::PointerButton(button) if !button.pressed);
         match response {
             TranscriptResponse::Clicked(hit) => calls.report(self.on_click.as_ref(), hit),
+            TranscriptResponse::FoldToggled => {
+                for fold in widget.folds_toggled() {
+                    calls.report(self.on_fold.as_ref(), *fold);
+                }
+            }
             TranscriptResponse::SelectionChanged if released && self.copy_on_select => {
                 if let Some(text) = widget.selected_text(self.source) {
                     cx.push(Effect::Copy(text));
@@ -152,6 +169,7 @@ pub fn transcript<A, S: TranscriptSource>(source: &S) -> TranscriptControl<'_, A
         copy_on_select: false,
         keymap: None,
         on_click: None,
+        on_fold: None,
         query: "",
         scroll_to: None,
         source,
@@ -168,7 +186,7 @@ mod tests {
 
     use crate::geometry::{Point, Size};
     use crate::key::Mods;
-    use crate::text::{BlockId, Line, Text, Version};
+    use crate::text::{BlockId, Text, Version};
 
     use super::*;
     use crate::input::{ButtonInput, PointerButton, PointerMove};
@@ -192,13 +210,18 @@ mod tests {
         }
 
         fn build(&self, index: usize, _width: u16, _theme: &Theme) -> Text {
-            Text::from(Line::raw(self.0[index]))
+            Text::raw(self.0[index])
+        }
+
+        fn fold_lines(&self, _index: usize) -> Option<usize> {
+            Some(1)
         }
     }
 
     #[derive(Default)]
     struct Chat {
         clicked: Option<usize>,
+        folds: Vec<BlockFold>,
         log: Log,
         query: &'static str,
         target: Option<BlockId>,
@@ -211,6 +234,7 @@ mod tests {
                 .scroll_to(self.target)
                 .search(self.query)
                 .on_click(|app: &mut Self, hit| app.clicked = Some(hit.index))
+                .on_fold(|app: &mut Self, fold| app.folds.push(fold))
                 .into()
         }
     }
@@ -229,6 +253,19 @@ mod tests {
             .window()
             .drag(start, Point::new(start.x + 5, start.y));
         assert_eq!(window.effects(), [Effect::Copy("hello".into())]);
+    }
+
+    #[test]
+    fn test_enter_unfolds_the_blocks_in_view_and_reports_each() {
+        let chat = Chat {
+            log: Log(vec!["a\nb\nc", "plain", "x\ny\nz"]),
+            ..Chat::default()
+        };
+        let mut window = TreeWindow::new(chat, Size::new(20, 12));
+        window.key("<tab> RET");
+        let blocks: Vec<_> = window.app().folds.iter().map(|fold| fold.block).collect();
+        assert_eq!(blocks, [BlockId(0), BlockId(2)]);
+        assert!(window.find("z").is_some(), "{:?}", window.rows());
     }
 
     /// A chat of 30 rows, the third saying "needle", in a window of 4.

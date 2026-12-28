@@ -168,9 +168,14 @@ impl KnownBlocks {
         text
     }
 
+    /// Whether block `index` has a fold line, as last built.
+    pub(super) fn has_fold_line(&self, index: usize) -> bool {
+        self.id(index).is_some_and(|id| self.folds.is_marked(id))
+    }
+
     /// Whether line `line` of block `index` is its fold line, as last built.
     pub(super) fn is_fold_line(&self, index: usize, line: usize) -> bool {
-        self.id(index).is_some_and(|id| self.folds.is_marked(id))
+        self.has_fold_line(index)
             && self
                 .built_at(index)
                 .is_some_and(|block| line + 1 == block.text.lines.len())
@@ -340,10 +345,10 @@ impl KnownBlocks {
         self.cache
             .get_or_build(id, source.version(index), width, |width| {
                 let mut text = source.build(index, width, theme);
-                if let Some(shown) = source.fold_lines(index) {
-                    let marked = folds.fold(id, &mut text, shown, theme);
-                    folds.mark(id, marked);
-                }
+                let marked = source
+                    .fold_lines(index)
+                    .is_some_and(|shown| folds.fold(id, &mut text, shown, theme));
+                folds.mark(id, marked);
                 text
             })
     }

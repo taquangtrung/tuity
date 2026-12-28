@@ -145,6 +145,9 @@ pub enum ScrollAction {
     PageDown,
     /// Scrolls one page up.
     PageUp,
+    /// Unfolds the folded blocks in view, or folds them all when none is;
+    /// the key is left unused when no block in view folds.
+    ToggleFolds,
     /// Scrolls to the top.
     Top,
 }

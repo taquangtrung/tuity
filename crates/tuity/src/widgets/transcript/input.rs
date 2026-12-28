@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use crate::geometry::Point;
 use crate::key::{Key, Keymap, Resolution};
-use crate::text::{LineOffset, RowCol, is_word_char};
+use crate::text::{BlockId, LineOffset, RowCol, is_word_char};
 
 use super::search::SearchDirection;
 use super::selection::{Granularity, TextPosition};
 use super::source::TranscriptSource;
-use super::{Transcript, TranscriptResponse};
+use super::{BlockFold, Transcript, TranscriptResponse};
 use crate::input::{Input, PointerButton};
 use crate::ui::{Effect, EventCx, Response};
 use crate::widgets::ScrollAction;
@@ -38,6 +38,7 @@ impl Transcript {
         input: &Input,
         cx: &mut EventCx<'_>,
     ) -> TranscriptResponse {
+        self.folds_toggled.clear();
         match input {
             Input::Wheel(wheel) if wheel.rows != 0 && self.area.contains(wheel.position) => {
                 self.target = None;
@@ -123,10 +124,42 @@ impl Transcript {
             ScrollAction::LineUp => self.scroll.scroll_by(-1),
             ScrollAction::PageDown => self.scroll.page(1),
             ScrollAction::PageUp => self.scroll.page(-1),
+            ScrollAction::ToggleFolds => {
+                let blocks = self.foldable_in_view();
+                let unfold = blocks.iter().any(|id| !self.is_unfolded(*id));
+                return self.toggle_folds(&blocks, unfold);
+            }
             ScrollAction::Top => self.scroll.scroll_to(0),
         }
         self.target = None;
         TranscriptResponse::Scrolled
+    }
+
+    /// The blocks drawn last frame that have a fold line, top first.
+    fn foldable_in_view(&self) -> Vec<BlockId> {
+        let mut indices: Vec<usize> = self.visible.iter().map(|row| row.index).collect();
+        indices.dedup();
+        indices
+            .into_iter()
+            .filter(|index| self.blocks.has_fold_line(*index))
+            .filter_map(|index| self.blocks.id(index))
+            .collect()
+    }
+
+    /// Shows each of `blocks` whole, or folds it, keeping the first that
+    /// changes in view, and notes those that changed.
+    fn toggle_folds(&mut self, blocks: &[BlockId], unfolded: bool) -> TranscriptResponse {
+        for &block in blocks {
+            if self.is_unfolded(block) != unfolded {
+                self.set_unfolded(block, unfolded);
+                self.folds_toggled.push(BlockFold { block, unfolded });
+            }
+        }
+        let Some(first) = self.folds_toggled.first() else {
+            return TranscriptResponse::Ignored;
+        };
+        self.reveal_block(first.block);
+        TranscriptResponse::FoldToggled
     }
 
     /// Starts a selection at `point` by the granularity `click_count` picks.
@@ -145,9 +178,7 @@ impl Transcript {
             .is_fold_line(position.index, position.offset.line)
             && let Some(id) = self.blocks.id(position.index)
         {
-            self.set_unfolded(id, !self.is_unfolded(id));
-            self.reveal_block(id);
-            return TranscriptResponse::FoldToggled(id);
+            return self.toggle_folds(&[id], !self.is_unfolded(id));
         }
         let granularity = Granularity::from_clicks(click_count);
         let ends = self.expand(source, position, granularity);
