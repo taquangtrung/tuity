@@ -1,6 +1,7 @@
 //! What a transcript does with input: scrolling, the keys bound to it, and
 //! the pointer selecting text.
 
+use std::mem;
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -47,6 +48,7 @@ impl Transcript {
             }
             Input::Key(key) if self.focused => self.press_key(source, *key, cx),
             Input::PointerButton(button) if button.button == PointerButton::Left => {
+                let fold_pressed = mem::take(&mut self.fold_pressed);
                 match button.pressed {
                     true if self.area.contains(button.position) => {
                         self.press_at(source, button.position, cx.click_count())
@@ -59,6 +61,8 @@ impl Transcript {
                             false => TranscriptResponse::Ignored,
                         }
                     }
+                    // The fold took the press, so the whole click is its own.
+                    false if fold_pressed => TranscriptResponse::Scrolled,
                     false => TranscriptResponse::Ignored,
                 }
             }
@@ -178,6 +182,7 @@ impl Transcript {
             .is_fold_line(position.index, position.offset.line)
             && let Some(id) = self.blocks.id(position.index)
         {
+            self.fold_pressed = true;
             return self.toggle_folds(&[id], !self.is_unfolded(id));
         }
         let granularity = Granularity::from_clicks(click_count);

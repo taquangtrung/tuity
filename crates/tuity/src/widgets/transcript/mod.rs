@@ -65,6 +65,8 @@ pub struct Transcript {
     covered: u16,
     /// Whether it has the keyboard.
     focused: bool,
+    /// Whether the button held was pressed on a fold line.
+    fold_pressed: bool,
     /// The block the view tier last asked for.
     followed: Option<BlockId>,
     /// Where the match the search is at starts.
@@ -147,7 +149,8 @@ pub enum TranscriptResponse {
     FoldToggled,
     /// The input was not for it.
     Ignored,
-    /// It scrolled.
+    /// It scrolled, or took an input that shows nothing yet: the start of a
+    /// key sequence, or the release after a click on a fold line.
     Scrolled,
     /// The selection changed.
     SelectionChanged,
@@ -216,6 +219,7 @@ impl Transcript {
             committed: 0,
             covered: 0,
             focused: false,
+            fold_pressed: false,
             followed: None,
             found: None,
             folds_toggled: Vec::new(),
@@ -703,7 +707,10 @@ mod tests {
         );
         let toggled = TranscriptResponse::FoldToggled;
         assert_eq!(harness.input(&source, button(3, 2, true), 1), toggled);
-        harness.input(&source, button(3, 2, false), 1);
+        let release = harness.input(&source, button(3, 2, false), 1);
+        assert!(!release.is_ignored(), "the app would take it for a click");
+        let another = harness.input(&source, button(3, 2, false), 1);
+        assert!(another.is_ignored(), "only the one that follows");
         assert_eq!(harness.draw(&source)[5..], ["l5", "▾ fewer lines", ""]);
         assert_eq!(harness.input(&source, button(3, 6, true), 1), toggled);
         assert_eq!(harness.draw(&source)[2], "▸ 4 more lines");
