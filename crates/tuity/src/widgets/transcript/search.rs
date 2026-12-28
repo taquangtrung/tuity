@@ -4,7 +4,11 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::text::{BlockId, Version};
+use crate::text::{BlockId, LineOffset, Version};
+
+use super::selection::TextPosition;
+use super::source::TranscriptSource;
+use super::{BlockHit, Target, Transcript};
 
 // ========================================================================
 // Data Structures
@@ -147,6 +151,127 @@ impl Query {
             }
         }
         None
+    }
+}
+
+// ========================================================================
+// Transcript Implementations
+// ========================================================================
+
+impl Transcript {
+    /// Goes to the nearest match toward `direction`, wrapping around, and
+    /// has the next draw show it.
+    pub(super) fn find(
+        &mut self,
+        source: &impl TranscriptSource,
+        direction: SearchDirection,
+    ) -> Option<BlockHit> {
+        let query = self.query.clone()?;
+        if self.blocks.width() == 0 || source.is_empty() {
+            return None;
+        }
+        self.resync(source);
+        let len = source.len();
+        let from = self.search_start(direction, len - 1);
+        // The first block is searched past `from` only, and once more whole
+        // after every other, for the matches on the near side of it.
+        let position = (0..=len).find_map(|distance| {
+            let index = match direction {
+                SearchDirection::Backward => (from.index + len - distance) % len,
+                SearchDirection::Forward => (from.index + distance) % len,
+            };
+            let (id, version) = (source.id(index), source.version(index));
+            let width = self.blocks.width();
+            if self.misses.contains(id, version, width) {
+                return None;
+            }
+            let text = self.blocks.current_text(source, index);
+            let mut plain = String::new();
+            let mut starts = text
+                .lines
+                .iter()
+                .enumerate()
+                .flat_map(|(line, content)| {
+                    plain.clear();
+                    plain.extend(content.spans.iter().map(|span| span.content.as_ref()));
+                    let matches = query.matches_in(&plain);
+                    matches.into_iter().map(move |range| LineOffset {
+                        line,
+                        offset: range.start,
+                    })
+                })
+                .peekable();
+            if starts.peek().is_none() {
+                self.misses.insert(id, version, width);
+                return None;
+            }
+            let offset = match direction {
+                SearchDirection::Backward => starts
+                    .take_while(|start| distance > 0 || *start < from.offset)
+                    .last(),
+                SearchDirection::Forward => {
+                    starts.find(|start| distance > 0 || *start >= from.offset)
+                }
+            };
+            offset.map(|offset| TextPosition { index, offset })
+        })?;
+        let hit = BlockHit {
+            block: self.blocks.id(position.index)?,
+            index: self.committed + position.index,
+            offset: position.offset,
+            on_text: true,
+        };
+        self.found = Some(position);
+        self.target = Some(Target::Match(hit));
+        Some(hit)
+    }
+
+    /// Where a search toward `direction` starts: at the match it is at, or
+    /// at the far edge of the rows drawn last, held to block `last`. Matches
+    /// at or after it are ahead going forward, those before it going back.
+    fn search_start(&self, direction: SearchDirection, last: usize) -> TextPosition {
+        let end = LineOffset {
+            line: usize::MAX,
+            offset: usize::MAX,
+        };
+        if let Some(found) = self.found {
+            let offset = match direction {
+                SearchDirection::Backward => found.offset,
+                SearchDirection::Forward => LineOffset {
+                    offset: found.offset.offset + 1,
+                    ..found.offset
+                },
+            };
+            return TextPosition { offset, ..found };
+        }
+        let (edge, fallback) = match direction {
+            SearchDirection::Backward => (
+                self.visible.last(),
+                TextPosition {
+                    index: last,
+                    offset: end,
+                },
+            ),
+            SearchDirection::Forward => (self.visible.first(), TextPosition::default()),
+        };
+        let Some(edge) = edge.filter(|edge| edge.index <= last) else {
+            return fallback;
+        };
+        let drawn = edge.row.and_then(|row| {
+            let block = self.blocks.built_at(edge.index)?;
+            block.layout.rows().get(row)
+        });
+        let offset = drawn.map_or(end, |row| LineOffset {
+            line: row.line,
+            offset: match direction {
+                SearchDirection::Backward => row.range.end,
+                SearchDirection::Forward => row.range.start,
+            },
+        });
+        TextPosition {
+            index: edge.index,
+            offset,
+        }
     }
 }
 
