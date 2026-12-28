@@ -1,6 +1,6 @@
 [package]
 name = "tuity-bench"
-description = "Benchmarks: transcript replay against a rebuild-every-frame baseline, and the view tier."
+description = "Benchmarks: transcript replay against ratatui and a rebuild-every-frame baseline, and the view tier."
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -8,6 +8,7 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
+ratatui = { workspace = true, features = ["unstable-backend-writer", "unstable-rendered-line-info"] }
 tuity = { workspace = true, features = ["syntax", "testing"] }
 
 [dev-dependencies]

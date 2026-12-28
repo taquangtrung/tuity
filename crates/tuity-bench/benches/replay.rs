@@ -1,5 +1,5 @@
-//! The replay scenarios, each at 100, 1,000, and 10,000 items, for both
-//! render paths:
+//! The replay scenarios, each at 100, 1,000, and 10,000 items, for every
+//! render path:
 //!
 //! - `idle_frame`: nothing changed since the last frame.
 //! - `stream_append`: one token appended to the last item.
@@ -10,7 +10,9 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use tuity::geometry::Size;
-use tuity_bench::{Fixture, RebuildBaseline, RenderPath, SEED, TOKEN, TuityPath, generate};
+use tuity_bench::{
+    Fixture, Measured, RatatuiPath, RebuildBaseline, RenderPath, SEED, TOKEN, TuityPath, generate,
+};
 
 // ========================================================================
 // Constants
@@ -111,11 +113,17 @@ fn run_path<P: RenderPath>(
     group.finish();
 }
 
-/// Every scenario for both paths.
+/// Every scenario for every path.
 fn replay(criterion: &mut Criterion) {
     for scenario in Scenario::ALL {
         run_path(criterion, scenario, "rebuild", || {
             RebuildBaseline::new(SIZE)
+        });
+        run_path(criterion, scenario, "ratatui_all", || {
+            RatatuiPath::new(SIZE, Measured::All)
+        });
+        run_path(criterion, scenario, "ratatui_in_view", || {
+            RatatuiPath::new(SIZE, Measured::InView)
         });
         run_path(criterion, scenario, "tuity", || TuityPath::new(SIZE));
     }

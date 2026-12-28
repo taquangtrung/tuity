@@ -1,19 +1,23 @@
 //! Transcript replay benchmark: a deterministic generated transcript drawn
-//! frame by frame by two render paths, so their frame costs can be compared
+//! frame by frame by several render paths, so their frame costs can be compared
 //! as the transcript grows.
 //!
 //! - [`RebuildBaseline`] does what an app that caches nothing does per
 //!   frame: it rebuilds every item's lines, wraps every line at the current
 //!   width with tuity's own wrapping, draws the visible rows, and repaints
 //!   every cell of the screen.
+//! - [`RatatuiPath`] draws a ratatui `Paragraph` per item, measuring either
+//!   every item or only those from the bottom up to the top of the view.
 //! - [`TuityPath`] lends the items to a `Transcript` widget, which caches
 //!   each item's wrapped layout by id and version, builds only the items in
 //!   view, and draws into a `Screen` that writes only the changed cells.
 
 mod baseline;
+mod ratatui_path;
 mod tuity_path;
 
 pub use baseline::RebuildBaseline;
+pub use ratatui_path::{Measured, RatatuiPath};
 use tuity::geometry::Size;
 pub use tuity_path::TuityPath;
 
@@ -317,6 +321,26 @@ mod tests {
                 rows.iter().map(|row| row.trim_end().to_owned()).collect()
             };
             assert_eq!(trim(&tuity_rows), trim(&baseline_rows), "scroll {scroll}");
+        }
+    }
+
+    #[test]
+    fn test_ratatui_shows_the_same_rows_however_much_it_measures() {
+        let fixture = generate(SEED, 40);
+        for scroll in [0, 7, 25] {
+            let mut tuity = TuityPath::new(SIZE);
+            tuity.frame(&fixture, SIZE, scroll);
+            let expected: Vec<String> = (0..SIZE.height)
+                .map(|y| {
+                    let row = tuity.screen.last_frame().row_text(y);
+                    row.trim_end().to_owned()
+                })
+                .collect();
+            for measured in [Measured::All, Measured::InView] {
+                let mut ratatui = RatatuiPath::new(SIZE, measured);
+                let rows = ratatui.draw_rows(&fixture, SIZE, scroll);
+                assert_eq!(rows, expected, "{measured:?}, scroll {scroll}");
+            }
         }
     }
 
