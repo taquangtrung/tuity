@@ -348,6 +348,17 @@ pub fn color_depth_from_env() -> ColorDepth {
     detect_color_depth(no_color.as_deref(), colorterm.as_deref(), term.as_deref())
 }
 
+/// Stops this process and the rest of its shell job, as Ctrl+Z at a shell
+/// does, and returns once the shell continues it. Call it only while the
+/// terminal is given up, as from [`EventCx::suspend`](crate::ui::EventCx::suspend).
+#[cfg(unix)]
+pub fn stop_process() -> Result<(), TerminalError> {
+    use rustix::process::{Signal, kill_current_process_group};
+
+    kill_current_process_group(Signal::TSTP).map_err(io::Error::from)?;
+    Ok(())
+}
+
 /// The bytes that turn on the features of `options`.
 fn enter_sequence(options: &SessionOptions) -> Vec<u8> {
     let mut out = Vec::new();

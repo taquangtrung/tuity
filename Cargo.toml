@@ -19,7 +19,7 @@ crossterm = "0.29"
 futures-core = "0.3"
 proptest = "1.7"
 pulldown-cmark = { version = "0.13", default-features = false }
-rustix = { version = "1", default-features = false, features = ["event", "std"] }
+rustix = { version = "1", default-features = false, features = ["event", "process", "std"] }
 syntactic = { version = "0.2.3", default-features = false }
 thiserror = "2"
 tuity = { path = "crates/tuity", version = "0.0.1" }

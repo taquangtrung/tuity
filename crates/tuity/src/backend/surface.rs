@@ -70,4 +70,12 @@ pub trait Surface {
     fn leave(&mut self) -> Result<(), TerminalError> {
         Ok(())
     }
+
+    /// Leaves the terminal ready for another program to draw on; the next
+    /// present repaints.
+    fn suspend(&mut self) -> Result<(), TerminalError> {
+        self.leave()?;
+        self.invalidate();
+        Ok(())
+    }
 }

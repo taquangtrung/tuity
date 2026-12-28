@@ -9,7 +9,7 @@ mod frame;
 mod widget;
 
 pub use application::Application;
-pub use context::{ClickCounter, Effect, EventCx, EventState, MULTI_CLICK_INTERVAL};
+pub use context::{ClickCounter, Effect, EventCx, EventState, MULTI_CLICK_INTERVAL, Suspension};
 pub use focus::FocusTree;
 pub use frame::{Frame, Overlay};
 pub use widget::{Lent, Response, Widget, WidgetId};

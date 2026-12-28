@@ -22,6 +22,8 @@ pub use input::InputReader;
 pub use input::{InputStream, input_stream};
 pub use output::Screen;
 pub use probe::TerminalTraits;
+#[cfg(unix)]
+pub use session::stop_process;
 pub use session::{
     InlineOptions, MouseMode, SessionOptions, TerminalSession, Viewport, color_depth_from_env,
 };

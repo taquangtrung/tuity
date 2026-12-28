@@ -19,11 +19,12 @@ use crate::backend::{
     TerminalError, TerminalSession, Viewport, color_depth_from_env, osc,
 };
 use crate::cell::CellBuffer;
+use crate::geometry::Size;
 use crate::input::Input;
 use crate::model::FRAME_INTERVAL;
 use crate::style::{ColorDepth, Role, Theme};
 use crate::ui::{
-    Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay,
+    Application, ClickCounter, Effect, EventCx, EventState, FocusTree, Frame, Overlay, Suspension,
 };
 
 // ========================================================================
@@ -100,6 +101,10 @@ pub struct Driver<A: Application, S: Surface> {
     screen: S,
     /// Rows the app committed to scrollback while drawing.
     scrollback: Vec<CellBuffer>,
+    /// The work waiting for the terminal to itself.
+    suspensions: Vec<Suspension>,
+    /// The window title last set, put back after a suspension.
+    title: Option<String>,
     /// When the app asked to run next.
     wake: Option<Instant>,
     /// The effects written, when recorded.
@@ -115,6 +120,19 @@ pub enum Clock {
     /// The system's clock.
     System,
 }
+
+/// The thread reading the terminal's input for the loop, which can be
+/// stopped while another program has the terminal.
+#[derive(Debug)]
+struct InputThread<M> {
+    /// The thread, which gives its sender back as it ends.
+    handle: JoinHandle<Sender<LoopEvent<M>>>,
+    /// Tells the thread to end.
+    stop: Arc<AtomicBool>,
+}
+
+/// Runs work with the terminal given up, and returns its size afterwards.
+type Lend<'a> = dyn FnMut(&mut dyn FnMut()) -> Result<Size, TerminalError> + 'a;
 
 /// What the loop behind [`run`] receives.
 #[derive(Debug)]
@@ -172,6 +190,8 @@ impl<A: Application, S: Surface> Driver<A, S> {
             queued: Vec::new(),
             screen,
             scrollback: Vec::new(),
+            suspensions: Vec::new(),
+            title: None,
             wake: None,
             written: Vec::new(),
         }
@@ -244,6 +264,45 @@ impl<A: Application, S: Surface> Driver<A, S> {
             self.draw(self.clock.now())?;
         }
         self.write_effects()
+    }
+
+    /// Whether a handler asked for the terminal with [`EventCx::suspend`].
+    /// An async app then stops reading input (drops its input stream), calls
+    /// [`Driver::suspend`], and starts reading again.
+    pub fn wants_suspend(&self) -> bool {
+        !self.suspensions.is_empty()
+    }
+
+    /// Gives the terminal of `session` to the work handlers asked for, then
+    /// takes it back; the next turn repaints. Does nothing when none was
+    /// asked for. Nothing else may read the terminal's input meanwhile.
+    pub fn suspend(&mut self, session: &mut TerminalSession) -> Result<(), TerminalError> {
+        self.suspend_through(|work| {
+            session.suspend(work)?;
+            session.size()
+        })
+    }
+
+    /// Runs the work asked for through `lend`, which gives up the terminal
+    /// around it and returns the terminal's size afterwards.
+    pub(crate) fn suspend_through(
+        &mut self,
+        lend: impl FnOnce(&mut dyn FnMut()) -> Result<Size, TerminalError>,
+    ) -> Result<(), TerminalError> {
+        if self.suspensions.is_empty() {
+            return Ok(());
+        }
+        self.screen.suspend()?;
+        let mut works = mem::take(&mut self.suspensions);
+        let size = lend(&mut || works.drain(..).for_each(Suspension::run))?;
+        if let Some(title) = self.title.clone() {
+            self.queued.insert(0, Effect::SetTitle(title));
+        }
+        self.invalidate();
+        if size != self.screen.size() {
+            self.input(Input::Resized(size));
+        }
+        Ok(())
     }
 
     /// The app.
@@ -364,6 +423,7 @@ impl<A: Application, S: Surface> Driver<A, S> {
         self.dirty |= state.redraw;
         self.quit |= state.quit;
         self.queued.extend(state.effects);
+        self.suspensions.extend(state.suspensions);
     }
 
     /// Writes the queued effects outside the cell grid.
@@ -371,6 +431,9 @@ impl<A: Application, S: Surface> Driver<A, S> {
         for effect in mem::take(&mut self.queued) {
             self.screen
                 .write_raw(&effect_sequence(&effect, self.in_tmux))?;
+            if let Effect::SetTitle(title) = &effect {
+                self.title = Some(title.clone());
+            }
             if self.record_effects {
                 self.written.push(effect);
             }
@@ -452,6 +515,32 @@ impl<M> Clone for Waker<M> {
 }
 
 // ========================================================================
+// InputThread Implementations
+// ========================================================================
+
+impl<M: Send + 'static> InputThread<M> {
+    /// Starts reading the terminal's input and posting it to `sender`.
+    fn start(sender: Sender<LoopEvent<M>>) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            let mut reader = InputReader::new();
+            pump_input(|timeout| reader.read(Some(timeout)), &sender, &stopped);
+            sender
+        });
+        Self { handle, stop }
+    }
+
+    /// Waits until the thread has stopped reading, at most one `INPUT_POLL`,
+    /// and returns its sender; `None` after a panic on it, which was already
+    /// reported.
+    fn stop(self) -> Option<Sender<LoopEvent<M>>> {
+        self.stop.store(true, Ordering::Relaxed);
+        self.handle.join().ok()
+    }
+}
+
+// ========================================================================
 // Functions
 // ========================================================================
 
@@ -468,15 +557,20 @@ where
     let app = build(Waker {
         sender: sender.clone(),
     });
-    let session = TerminalSession::enter(options.session)?;
+    let mut session = TerminalSession::enter(options.session)?;
     let (size, depth) = (session.size()?, color_depth_from_env());
-    let stop = Arc::new(AtomicBool::new(false));
-    let input_thread = spawn_input_thread(sender, Arc::clone(&stop));
+    let mut input = Some(InputThread::start(sender));
+    let mut suspend = |lent: &mut dyn FnMut()| {
+        let sender = input.take().and_then(InputThread::stop);
+        session.suspend(lent)?;
+        input = sender.map(InputThread::start);
+        session.size()
+    };
     let result = match options.viewport {
         Viewport::Inline(inline) => {
             let screen = InlineScreen::new(io::stdout(), size, depth, inline)
                 .with_hyperlinks(options.session.hyperlinks);
-            run_driver(app, screen, options, &receiver)
+            run_driver(app, screen, options, &receiver, &mut suspend)
         }
         Viewport::Fullscreen => run_driver(
             app,
@@ -485,13 +579,11 @@ where
                 .with_hyperlinks(options.session.hyperlinks),
             options,
             &receiver,
+            &mut suspend,
         ),
     };
-    // The input thread must stop reading stdin before the terminal is
-    // restored; it notices the flag within one `INPUT_POLL`. A panic on it
-    // was already reported and leaves nothing to clean up, so it is dropped.
-    stop.store(true, Ordering::Relaxed);
-    let _ = input_thread.join();
+    // The thread must stop reading stdin before the terminal is restored.
+    input.map(InputThread::stop);
     drop(session);
     result
 }
@@ -503,20 +595,27 @@ fn run_driver<A: Application, S: Surface>(
     screen: S,
     options: RunOptions,
     receiver: &Receiver<LoopEvent<A::Message>>,
+    suspend: &mut Lend<'_>,
 ) -> Result<A, TerminalError> {
     let mut driver = Driver::new(app, screen, Clock::System, options.frame_interval);
-    let result = run_loop(&mut driver, receiver).and_then(|()| driver.finish());
+    let result = run_loop(&mut driver, receiver, suspend).and_then(|()| driver.finish());
     driver.screen.leave()?;
     result.map(|()| driver.app)
 }
 
-/// Turns `driver` and feeds it events until the app quits.
+/// Turns `driver` and feeds it events until the app quits, giving up the
+/// terminal through `suspend` when a handler asks for it.
 fn run_loop<A: Application, S: Surface>(
     driver: &mut Driver<A, S>,
     receiver: &Receiver<LoopEvent<A::Message>>,
+    suspend: &mut Lend<'_>,
 ) -> Result<(), TerminalError> {
     while !driver.should_quit() {
         let next = driver.turn()?;
+        if driver.wants_suspend() {
+            driver.suspend_through(&mut *suspend)?;
+            continue;
+        }
         let event = match next {
             Some(at) => match receiver.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(event) => Some(event),
@@ -539,18 +638,6 @@ fn run_loop<A: Application, S: Surface>(
         }
     }
     Ok(())
-}
-
-/// Reads terminal input on its own thread and posts it to the loop, until
-/// `stop` is set or the loop stops listening.
-fn spawn_input_thread<M: Send + 'static>(
-    sender: Sender<LoopEvent<M>>,
-    stop: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        let mut reader = InputReader::new();
-        pump_input(|timeout| reader.read(Some(timeout)), &sender, &stop);
-    })
 }
 
 /// Posts what `read` returns to `sender`, waiting at most `INPUT_POLL` per
@@ -603,7 +690,6 @@ fn viewport_rows(rows: usize) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use crate::geometry::Size;
     use crate::text::{CachedBlock, Text, WrapMode, wrap};
 
     use super::*;
@@ -759,6 +845,83 @@ mod tests {
         assert!(driver.screen().writer().is_empty(), "queued, not written");
         driver.turn().unwrap();
         assert!(String::from_utf8_lossy(driver.screen().writer()).contains("\x1b]0;hi"));
+    }
+
+    /// Gives the terminal up on any input, noting that the work ran.
+    struct Suspender(Arc<AtomicBool>);
+
+    impl Application for Suspender {
+        type Message = ();
+
+        fn handle(&mut self, _input: &Input, cx: &mut EventCx<'_>) {
+            let ran = Arc::clone(&self.0);
+            cx.suspend(move || ran.store(true, Ordering::Relaxed));
+        }
+
+        fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
+
+        fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
+            frame.draw_str(frame.area(), "live", theme.style(Role::Text));
+        }
+
+        fn measure(&self, _width: u16) -> usize {
+            2
+        }
+    }
+
+    #[test]
+    fn test_suspended_work_runs_once_then_the_title_size_and_screen_come_back() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let screen = Screen::new(Vec::new(), Size::new(10, 1), ColorDepth::TrueColor);
+        let clock = Clock::Manual(Instant::now());
+        let app = Suspender(Arc::clone(&ran));
+        let mut driver = Driver::new(app, screen, clock, Duration::ZERO);
+        driver.push(Effect::SetTitle("mine".into()));
+        driver.turn().unwrap();
+        driver.input(Input::FocusGained);
+        assert!(driver.wants_suspend());
+        assert!(!ran.load(Ordering::Relaxed), "not while handling input");
+        driver.screen_mut().writer_mut().clear();
+        driver
+            .suspend_through(|work| {
+                work();
+                Ok(Size::new(12, 2))
+            })
+            .unwrap();
+        assert!(ran.load(Ordering::Relaxed));
+        assert_eq!(driver.screen().size(), Size::new(12, 2));
+        driver.suspensions.clear();
+        driver.turn().unwrap();
+        let written = String::from_utf8_lossy(driver.screen().writer());
+        assert!(written.contains("live"), "repainted in full");
+        assert!(written.contains("\x1b]0;mine"), "the title is set again");
+    }
+
+    #[test]
+    fn test_an_inline_region_is_erased_before_other_work_gets_the_terminal() {
+        let screen = InlineScreen::new(
+            Vec::new(),
+            Size::new(10, 20),
+            ColorDepth::TrueColor,
+            InlineOptions { max_rows: 8 },
+        );
+        let clock = Clock::Manual(Instant::now());
+        let app = Suspender(Arc::default());
+        let mut driver = Driver::new(app, screen, clock, Duration::ZERO);
+        driver.turn().unwrap();
+        driver.input(Input::FocusGained);
+        driver.screen_mut().writer_mut().clear();
+        driver.suspend_through(|_| Ok(Size::new(10, 20))).unwrap();
+        let written = String::from_utf8_lossy(driver.screen().writer()).into_owned();
+        assert_eq!(written, "\x1b[1A\x1b[1G\x1b[J");
+        driver.screen_mut().writer_mut().clear();
+        driver.turn().unwrap();
+        let written = String::from_utf8_lossy(driver.screen().writer()).into_owned();
+        assert!(written.contains("live"));
+        assert!(
+            !written.contains('A'),
+            "never climbs over what the work wrote"
+        );
     }
 
     #[test]

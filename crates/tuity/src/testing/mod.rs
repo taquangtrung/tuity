@@ -270,6 +270,25 @@ impl<A: Application, S: Surface<Writer = Vec<u8>>> TestWindow<A, S> {
         self.driver.frames_drawn()
     }
 
+    /// Whether the app asked for the terminal with
+    /// [`EventCx::suspend`](crate::ui::EventCx::suspend) and has not had it.
+    pub fn wants_suspend(&self) -> bool {
+        self.driver.wants_suspend()
+    }
+
+    /// Runs the work the app asked for the terminal for, which a window
+    /// never does by itself: it may start a real editor.
+    pub fn run_suspended(&mut self) -> &mut Self {
+        let size = self.driver.screen().size();
+        // Writing to memory does not fail.
+        let _ = self.driver.suspend_through(|work| {
+            work();
+            Ok(size)
+        });
+        self.settle();
+        self
+    }
+
     /// Whether the app asked to quit.
     pub fn should_quit(&self) -> bool {
         self.driver.should_quit()

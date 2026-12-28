@@ -236,6 +236,15 @@ impl<W: Write> Surface for InlineScreen<W> {
         });
         self.write_raw(&out)
     }
+
+    /// Erases the live region, so the other program starts where it was.
+    fn suspend(&mut self) -> Result<(), TerminalError> {
+        let mut out = Vec::new();
+        move_relative(&mut out, &mut self.at, 0, 0);
+        out.extend_from_slice(ERASE_BELOW);
+        self.invalidated = true;
+        self.write_raw(&out)
+    }
 }
 
 // ========================================================================

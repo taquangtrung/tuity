@@ -76,7 +76,7 @@ fn main() -> Result<(), TerminalError> {
 }
 ```
 
-More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
+More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/main/crates/tuity/examples): one per widget, a streaming Markdown `chat`, `inline_chat`, which leaves the conversation in the terminal's scrollback a block at a time, `hyperlinks`, which reports a clicked link, `suspend`, which opens an editor, `markdown`, which renders a model's replies, and on the view tier `form`, `dialog`, `keymap`, `scroll`, and `view_chat`.
 
 ## Design
 
@@ -91,7 +91,7 @@ More in [`crates/tuity/examples`](https://github.com/taquangtrung/tuity/tree/mai
 - **Diffs.** `render_diff` shows a unified diff on bands to the right edge, with the changed words marked and optional line numbers.
 - **Scroll containers.** On the view tier, `scroll(child)` shows a slice of a tall or wide child, scrolled by the wheel and the Page keys, and Tab scrolls the focused control into view.
 - **Inline viewport.** An app can draw below the prompt and commit finished rows to the terminal's own scrollback.
-- **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`.
+- **The event loop included.** `run` owns the session, input, and frame pacing; `Driver` lets an async app turn the loop from its own `select!`. A handler can lend the terminal to an editor or a shell and get it back.
 - **Own types at the boundary.** No crossterm type appears in the public API.
 - **Pictures and charts.** `Image` draws by the kitty protocol, Sixel, or cells; `Sparkline` and `BarChart` draw small charts.
 - **Themes.** The theme can follow the terminal's background, be one of seven built in, or be read from a file. `NO_COLOR` is respected.

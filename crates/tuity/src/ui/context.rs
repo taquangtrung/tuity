@@ -1,9 +1,10 @@
 //! [`EventCx`]: what a widget or app gets besides the input it handles
 //! (the time, the screen size, the click count, the focus tree) and the
-//! requests it makes back: a redraw, quitting, and [`Effect`]s on the
-//! terminal. Effects are queued and written after the frame, never at once,
-//! so they cannot tear a frame being written.
+//! requests it makes back: a redraw, quitting, work that needs the terminal
+//! to itself, and [`Effect`]s on the terminal. Effects are queued and written
+//! after the frame, never at once, so they cannot tear a frame being written.
 
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::cell::{CellBuffer, CursorShape};
@@ -44,7 +45,7 @@ pub struct EventCx<'a> {
 /// Runtime plumbing, hidden from the docs and outside the stable API: an
 /// app gets an [`EventCx`] from the runtime or from [`crate::testing`].
 #[doc(hidden)]
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct EventState {
     /// The presses counted in the current multi-click, 1 to 3.
     pub click_count: u8,
@@ -58,7 +59,13 @@ pub struct EventState {
     pub redraw: bool,
     /// The screen size.
     pub size: Size,
+    /// The work that needs the terminal to itself, oldest first.
+    pub suspensions: Vec<Suspension>,
 }
+
+/// Work that needs the terminal to itself, such as an external editor.
+#[doc(hidden)]
+pub struct Suspension(Box<dyn FnOnce() + Send>);
 
 /// Counts presses at one cell into single, double, and triple clicks.
 #[derive(Clone, Copy, Debug, Default)]
@@ -92,6 +99,23 @@ pub enum Effect {
     SetCursorShape(CursorShape),
     /// Sets the window title.
     SetTitle(String),
+}
+
+// ========================================================================
+// Suspension Implementations
+// ========================================================================
+
+impl Suspension {
+    /// Does the work, blocking until it is done.
+    pub(crate) fn run(self) {
+        (self.0)();
+    }
+}
+
+impl fmt::Debug for Suspension {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Suspension").finish_non_exhaustive()
+    }
 }
 
 // ========================================================================
@@ -177,6 +201,14 @@ impl<'a> EventCx<'a> {
         self.state.effects.push(effect);
     }
 
+    /// Gives the terminal to `work`, such as an external editor or a shell,
+    /// and takes it back with a full repaint once it returns. It runs after
+    /// this input, on the loop's thread, and is dropped when the app quits
+    /// first. Report its outcome through a [`Waker`](crate::runtime::Waker).
+    pub fn suspend(&mut self, work: impl FnOnce() + Send + 'static) {
+        self.state.suspensions.push(Suspension(Box::new(work)));
+    }
+
     /// Asks the runtime to stop after this input.
     pub fn quit(&mut self) {
         self.state.quit = true;
@@ -216,6 +248,7 @@ impl EventState {
             quit: false,
             redraw: false,
             size,
+            suspensions: Vec::new(),
         }
     }
 }

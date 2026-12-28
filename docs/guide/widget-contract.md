@@ -88,6 +88,30 @@ An app can route input by hand, as the counter in [getting started](getting-star
 
 A handler never writes to the terminal. To copy to the clipboard, send a notification, set the title, or change the cursor shape, it queues an [`Effect`] with `cx.push(effect)`. The runtime writes it after the next frame. An async app that owns its [`Driver`] can also queue one between turns with `driver.push(effect)`.
 
+## Lending the terminal to another program
+
+An external editor or a shell needs the terminal to itself. A handler asks for that with `cx.suspend(work)`. After the input, the loop stops reading keys, puts the terminal back as the shell had it, and runs `work`. When `work` returns, the app is drawn again in full, at the terminal's new size if it changed. Report the outcome with a message through the `Waker` that `run` hands the app:
+
+```rust
+use std::path::PathBuf;
+use std::process::Command;
+
+use tuity::runtime::Waker;
+use tuity::ui::EventCx;
+
+/// Opens `path` in an editor, and tells the app whether that went well.
+fn edit(path: PathBuf, waker: Waker<bool>, cx: &mut EventCx<'_>) {
+    cx.suspend(move || {
+        let status = Command::new("vi").arg(path).status();
+        let _ = waker.send(status.is_ok_and(|status| status.success()));
+    });
+}
+```
+
+- **Ctrl+Z** reaches the app as a key. On Unix, bind it to `cx.suspend` with [`stop_process`], and the shell's `fg` brings the app back. `examples/suspend.rs` does both.
+- **An async app** that owns its [`Driver`] checks `driver.wants_suspend()` after each turn. When it is true, the app drops its input stream, calls `driver.suspend(&mut session)`, and opens a new stream.
+- **A test window** never runs the work by itself, since it may start a real editor. `wants_suspend()` says that the app asked, and `run_suspended()` runs it.
+
 ## Selecting text off the screen
 
 With the mouse reported, a terminal leaves plain drags to the app. [`ScreenSelection`] selects the cells a drag covers, for text whose widget has no selection of its own: a drag by cell, a double click by word, a triple click by row. Offer it the input nothing else used, except during its own drag, when it goes first. Draw it last:
@@ -207,6 +231,7 @@ Handing a widget a keymap with the same bindings again keeps a waiting key, so a
 [`Lent`]: https://docs.rs/tuity/latest/tuity/ui/struct.Lent.html
 [`EventCx::dispatch`]: https://docs.rs/tuity/latest/tuity/ui/struct.EventCx.html#method.dispatch
 [`Driver`]: https://docs.rs/tuity/latest/tuity/runtime/struct.Driver.html
+[`stop_process`]: https://docs.rs/tuity/latest/tuity/backend/fn.stop_process.html
 [`Effect`]: https://docs.rs/tuity/latest/tuity/ui/enum.Effect.html
 [`ScreenSelection`]: https://docs.rs/tuity/latest/tuity/widgets/struct.ScreenSelection.html
 [`Keymap`]: https://docs.rs/tuity/latest/tuity/key/struct.Keymap.html

@@ -125,6 +125,9 @@ name = "status_line"
 test = true
 
 [[example]]
+name = "suspend"
+
+[[example]]
 name = "table"
 test = true
 
