@@ -1,7 +1,7 @@
 # Day-to-day targets, the same gate CI runs (.github/workflows/ci.yml):
 # `make ci` runs all of it locally. `make pre-publish` and `make publish`
 # release the `tuity` crate.
-.PHONY: build test lint fmt check doc examples gallery features msrv package ci publish-checks pre-publish publish clean
+.PHONY: build test lint fmt check doc examples gallery features msrv package windows ci publish-checks pre-publish publish clean
 
 # The features CI builds with: `testing` for the headless windows,
 # `event-stream` for the async input stream, and `syntax` for the Markdown
@@ -55,7 +55,12 @@ msrv:
 package:
 	cargo package -p tuity --all-features --allow-dirty
 
-ci: check test examples doc features msrv package
+# Lints the code built only on Windows, from any system.
+windows:
+	rustup target add x86_64-pc-windows-gnu
+	cargo clippy -p tuity --all-targets --target x86_64-pc-windows-gnu --features $(FEATURES) -- -D warnings
+
+ci: check test examples doc features msrv package windows
 
 # Where `pre-publish` records the commit it passed on. The tree must be clean
 # to get there, so the commit names exactly what was checked.
