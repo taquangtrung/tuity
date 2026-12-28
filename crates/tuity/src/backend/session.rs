@@ -14,6 +14,8 @@ use std::io::{self, IsTerminal, Write};
 use std::panic;
 use std::sync::{Mutex, MutexGuard, Once};
 use std::thread::{self, ThreadId};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 use crate::geometry::Size;
 use crate::style::ColorDepth;
@@ -24,6 +26,15 @@ use super::error::TerminalError;
 // ========================================================================
 // Constants
 // ========================================================================
+
+/// How long to wait to be stopped: a process no shell could continue never
+/// is.
+#[cfg(unix)]
+const STOP_PATIENCE: Duration = Duration::from_secs(1);
+
+/// The pause between two looks at whether the shell continued the process.
+#[cfg(unix)]
+const STOP_POLL: Duration = Duration::from_millis(5);
 
 /// Switches to the alternate screen.
 const ALT_SCREEN_ON: &[u8] = b"\x1b[?1049h";
@@ -353,9 +364,22 @@ pub fn color_depth_from_env() -> ColorDepth {
 /// terminal is given up, as from [`EventCx::suspend`](crate::ui::EventCx::suspend).
 #[cfg(unix)]
 pub fn stop_process() -> Result<(), TerminalError> {
-    use rustix::process::{Signal, kill_current_process_group};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    kill_current_process_group(Signal::TSTP).map_err(io::Error::from)?;
+    use rustix::process::{Signal, kill_current_process_group};
+    use signal_hook::{consts::SIGCONT, flag, low_level};
+
+    let continued = Arc::new(AtomicBool::new(false));
+    let handler = flag::register(SIGCONT, Arc::clone(&continued))?;
+    let sent = Instant::now();
+    let stopped = kill_current_process_group(Signal::TSTP);
+    // Any thread may take the signal, and this one runs on until it does.
+    while stopped.is_ok() && !continued.load(Ordering::SeqCst) && sent.elapsed() < STOP_PATIENCE {
+        thread::sleep(STOP_POLL);
+    }
+    low_level::unregister(handler);
+    stopped.map_err(io::Error::from)?;
     Ok(())
 }
 

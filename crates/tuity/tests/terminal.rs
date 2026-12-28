@@ -1,0 +1,230 @@
+//! An app in a real terminal, started from a real shell: what it does to the
+//! terminal when it gives it up, which no in-memory screen shows.
+
+#![cfg(target_os = "linux")]
+
+use std::env;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::process::{Child, Command};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::termios::{Winsize, tcsetwinsize};
+use tuity::backend::stop_process;
+use tuity::input::Input;
+use tuity::key::{KeyCode, Mods};
+use tuity::runtime::{RunOptions, run};
+use tuity::style::{Role, Theme};
+use tuity::ui::{Application, EventCx, Frame};
+
+// ========================================================================
+// Constants
+// ========================================================================
+
+/// Set for the process that is the app rather than the test.
+const APP_VARIABLE: &str = "TUITY_TERMINAL_TEST_APP";
+
+/// How long to wait for the terminal to show something.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// What the shell shows when it is ready.
+const PROMPT: &str = "READY> ";
+
+/// What the app draws.
+const DRAWN: &str = "live app";
+
+/// The program the app lends the terminal to: it reads one line.
+const ASKER: &str = "printf 'ask'; printf 'ing '; read line; echo \"[$line]\"";
+
+/// Switches to the alternate screen, and back.
+const ALT_SCREEN_ON: &str = "\x1b[?1049h";
+const ALT_SCREEN_OFF: &str = "\x1b[?1049l";
+
+/// Ctrl+Z, as a terminal sends it.
+const CTRL_Z: &str = "\x1a";
+
+// ========================================================================
+// Data Structures
+// ========================================================================
+
+/// The app: `e` lends the terminal to a program, `C-z` stops the app, and
+/// `q` quits.
+struct App;
+
+/// A shell in a terminal of its own.
+struct Shell {
+    /// The shell, killed with the test.
+    child: Child,
+    /// What the terminal got, as it comes.
+    output: Receiver<Vec<u8>>,
+    /// What the terminal got and no wait has passed yet.
+    pending: String,
+    /// The end of the terminal the user types at.
+    terminal: File,
+}
+
+// ========================================================================
+// App Implementations
+// ========================================================================
+
+impl Application for App {
+    type Message = ();
+
+    fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) {
+        let Input::Key(key) = input else { return };
+        match (key.code, key.mods) {
+            (KeyCode::Char('e'), Mods::NONE) => cx.suspend(|| {
+                let asked = Command::new("sh").args(["-c", ASKER]).status();
+                assert!(asked.is_ok_and(|status| status.success()));
+            }),
+            (KeyCode::Char('z'), Mods::CTRL) => cx.suspend(|| stop_process().unwrap()),
+            (KeyCode::Char('q'), Mods::NONE) => cx.quit(),
+            _ => {}
+        }
+    }
+
+    fn update(&mut self, _message: (), _cx: &mut EventCx<'_>) {}
+
+    fn draw(&mut self, frame: &mut Frame<'_>, theme: &Theme) {
+        frame.draw_str(frame.area(), DRAWN, theme.style(Role::Text));
+    }
+}
+
+// ========================================================================
+// Shell Implementations
+// ========================================================================
+
+impl Shell {
+    /// An interactive shell, its prompt shown.
+    fn start() -> Self {
+        let user = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        grantpt(&user).unwrap();
+        unlockpt(&user).unwrap();
+        let size = Winsize {
+            ws_col: 40,
+            ws_row: 10,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        tcsetwinsize(&user, size).unwrap();
+        let path = ptsname(&user, Vec::new()).unwrap().into_string().unwrap();
+        let open = || OpenOptions::new().read(true).write(true).open(&path);
+        let child = Command::new("setsid")
+            .args(["--ctty", "--wait", "bash", "--norc", "--noprofile", "-i"])
+            .env(APP_VARIABLE, "1")
+            .env("HISTFILE", "/dev/null")
+            .env("PS1", PROMPT)
+            .env("TERM", "xterm-256color")
+            .stdin(open().unwrap())
+            .stdout(open().unwrap())
+            .stderr(open().unwrap())
+            .spawn()
+            .unwrap();
+        let terminal = File::from(user);
+        let mut reader = terminal.try_clone().unwrap();
+        let (sender, output) = mpsc::channel();
+        thread::spawn(move || {
+            let mut chunk = [0; 4096];
+            while let Ok(read @ 1..) = reader.read(&mut chunk) {
+                if sender.send(chunk[..read].to_vec()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut shell = Self {
+            child,
+            output,
+            pending: String::new(),
+            terminal,
+        };
+        shell.wait_for(PROMPT);
+        shell
+    }
+
+    /// Types `text`.
+    fn send(&mut self, text: &str) {
+        self.terminal.write_all(text.as_bytes()).unwrap();
+    }
+
+    /// Waits until the terminal gets `wanted`, after what the last wait
+    /// found, and returns what came before it.
+    fn wait_for(&mut self, wanted: &str) -> String {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(at) = self.pending.find(wanted) {
+                let before = self.pending[..at].to_owned();
+                self.pending.drain(..at + wanted.len());
+                return before;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.output.recv_timeout(left) {
+                Ok(chunk) => self.pending.push_str(&String::from_utf8_lossy(&chunk)),
+                Err(_) => panic!("no {wanted:?} in {:?}", self.pending),
+            }
+        }
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        // It may have ended by itself.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+// ========================================================================
+// Tests
+// ========================================================================
+
+/// The app itself, when a shell runs this binary for the test below.
+#[test]
+fn test_app() {
+    if env::var_os(APP_VARIABLE).is_some() {
+        run(RunOptions::default(), |_waker| App).unwrap();
+    }
+}
+
+#[test]
+fn test_the_terminal_is_given_up_to_a_program_and_to_the_shell_and_taken_back() {
+    if env::var_os(APP_VARIABLE).is_some() {
+        return;
+    }
+    let mut shell = Shell::start();
+    let binary = env::current_exe().unwrap();
+    shell.send(&format!(
+        "'{}' --exact test_app --nocapture\n",
+        binary.display()
+    ));
+    shell.wait_for(ALT_SCREEN_ON);
+    shell.wait_for(DRAWN);
+
+    shell.send("e");
+    shell.wait_for(ALT_SCREEN_OFF);
+    shell.wait_for("asking ");
+    // The app would quit on the `q` if it still read the terminal.
+    shell.send("quite\n");
+    shell.wait_for("[quite]");
+    shell.wait_for(ALT_SCREEN_ON);
+    shell.wait_for(DRAWN);
+
+    for _ in 0..3 {
+        shell.send(CTRL_Z);
+        shell.wait_for(ALT_SCREEN_OFF);
+        let stopped = shell.wait_for(PROMPT);
+        assert!(
+            !stopped.contains(ALT_SCREEN_ON),
+            "the shell has the terminal: {stopped:?}"
+        );
+        shell.send("fg\n");
+        shell.wait_for(ALT_SCREEN_ON);
+        shell.wait_for(DRAWN);
+    }
+
+    shell.send("q");
+    shell.wait_for(ALT_SCREEN_OFF);
+    shell.wait_for(PROMPT);
+}

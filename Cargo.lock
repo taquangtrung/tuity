@@ -945,6 +945,7 @@ dependencies = [
  "proptest",
  "pulldown-cmark",
  "rustix",
+ "signal-hook",
  "syntactic",
  "thiserror",
  "unicode-segmentation",
