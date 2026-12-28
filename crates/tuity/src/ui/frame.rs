@@ -21,8 +21,8 @@ use std::time::Instant;
 use crate::cell::{Cell, CellBuffer, CellWidth, Cursor};
 use crate::geometry::{Point, Rect, Size};
 use crate::image::Image;
-use crate::style::Style;
 use crate::style::link::LinkId;
+use crate::style::{ColorDepth, Style};
 use crate::text::width::{clusters, truncate, width};
 use crate::text::{CachedBlock, Line, Span, TextLayout};
 
@@ -47,12 +47,12 @@ pub struct Frame<'a> {
     base: &'a mut CellBuffer,
     /// What drawing is cut to.
     clip: Rect,
+    /// How many colours the terminal shows.
+    depth: ColorDepth,
     /// The focus tree being rebuilt this frame.
     focus: &'a mut FocusTree,
     /// Whether drawing goes to the overlay.
     in_overlay: bool,
-    /// Whether the terminal shows no colours, for what is made of them.
-    is_colorless: bool,
     /// The style a linked span draws in under its own.
     link_style: Style,
     /// The time the frame is drawn at.
@@ -96,9 +96,9 @@ impl<'a> Frame<'a> {
         Self {
             base,
             clip,
+            depth: ColorDepth::TrueColor,
             focus,
             in_overlay: false,
-            is_colorless: false,
             link_style: Style::new(),
             now,
             overlay,
@@ -124,12 +124,18 @@ impl<'a> Frame<'a> {
         self
     }
 
-    /// The frame, on a terminal without colours when `is_colorless`.
+    /// The frame, on a terminal showing colours to `depth`.
     #[doc(hidden)]
     #[must_use]
-    pub fn with_colorless(mut self, is_colorless: bool) -> Self {
-        self.is_colorless = is_colorless;
+    pub fn with_color_depth(mut self, depth: ColorDepth) -> Self {
+        self.depth = depth;
         self
+    }
+
+    /// How many colours the terminal shows. Colours are brought down to it
+    /// after drawing; ask to draw what no colour tells apart another way.
+    pub fn color_depth(&self) -> ColorDepth {
+        self.depth
     }
 
     /// Whether rows can be committed to the terminal's scrollback: the
@@ -282,7 +288,7 @@ impl<'a> Frame<'a> {
         let offset = Point::new(visible.x - area.x, visible.y - area.y);
         let shown = self.to_screen(visible);
         self.mark(shown);
-        match self.is_colorless {
+        match self.depth == ColorDepth::Monochrome {
             true => self
                 .target()
                 .place_shaded(image, area.size(), shown, offset),

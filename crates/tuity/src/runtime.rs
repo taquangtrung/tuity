@@ -398,7 +398,7 @@ impl<A: Application, S: Surface> Driver<A, S> {
     /// Draws the app once into a frame `wanted` rows tall.
     fn draw_pass(&mut self, now: Instant, wanted: u16, theme: &Theme) {
         let has_scrollback = self.screen.has_scrollback();
-        let is_colorless = self.screen.color_depth() == ColorDepth::Monochrome;
+        let depth = self.screen.color_depth();
         let scrollback = match has_scrollback {
             true => Some(&mut self.scrollback),
             false => None,
@@ -408,7 +408,7 @@ impl<A: Application, S: Surface> Driver<A, S> {
         let mut frame = Frame::new(&mut *buffer, &mut self.overlay, &mut self.focus, now)
             .with_scrollback(scrollback)
             .with_link_style(theme.style(Role::Link))
-            .with_colorless(is_colorless);
+            .with_color_depth(depth);
         self.app.draw(&mut frame, theme);
         frame.finish();
         let text = theme.style(Role::Text);

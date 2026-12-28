@@ -77,6 +77,7 @@
 - Add `TranscriptSource::fold_lines`, to fold long blocks until a click or Enter, and `Transcript::set_unfolded`.
 - Add `on_fold` to the view tier's transcript, and `ScrollAction::ToggleFolds`.
 - Add `TranscriptSource::fold_line`, for a fold line of the app's own.
+- Add `Frame::color_depth`, the colours the terminal shows.
 - Draw Sixel pictures in 256 colours chosen for each, and scroll them faster.
 - Add the `input` module, home of `Input` and its parts; `backend` still exports them.
 - Fix the estimated height of a transcript after a resize, and with gaps between blocks.
