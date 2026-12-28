@@ -1,6 +1,8 @@
 //! The chat of `chat.rs` on the view tier: the app holds only its state,
 //! and `view` describes the transcript, the editor, and the status line
-//! from it on every frame. Run with `cargo run --example view_chat`.
+//! from it on every frame. A prompt of `log` answers with a long output,
+//! folded until it is clicked, or Enter is pressed after Shift+Tab.
+//! Run with `cargo run --example view_chat`.
 
 use std::thread;
 use std::time::Duration;
@@ -25,6 +27,13 @@ const WORD_DELAY: Duration = Duration::from_millis(40);
 /// What every reply streams.
 const REPLY: &str = "Each word arrives as an Update through the Waker, and the \
     view is rebuilt from the new state.";
+
+/// The prompt answered with a long output.
+const LOG_PROMPT: &str = "log";
+/// The lines of that output.
+const LOG_LINES: usize = 24;
+/// The lines a long message shows while folded.
+const FOLDED_LINES: usize = 3;
 
 // ========================================================================
 // Data Structures
@@ -74,6 +83,13 @@ impl Chat {
         self.draft.clear();
         self.draft_version += 1;
         self.log.messages.push((prompt.clone(), 0, true));
+        if prompt == LOG_PROMPT {
+            let lines: Vec<String> = (1..=LOG_LINES)
+                .map(|step| format!("step {step} of {LOG_LINES} done"))
+                .collect();
+            self.log.messages.push((lines.join("\n"), 0, false));
+            return;
+        }
         self.log.messages.push((String::new(), 0, false));
         self.log.streaming = true;
         let Some(waker) = self.waker.clone() else {
@@ -172,6 +188,10 @@ impl TranscriptSource for Log {
     fn gap(&self, _index: usize) -> u16 {
         1
     }
+
+    fn fold_lines(&self, _index: usize) -> Option<usize> {
+        Some(FOLDED_LINES)
+    }
 }
 
 // ========================================================================
@@ -208,5 +228,14 @@ mod tests {
         assert!(window.rows()[7].starts_with("Enter sends"));
         window.window().drag(Point::new(0, 2), Point::new(5, 2));
         assert_eq!(window.effects(), [Effect::Copy("hello".into())]);
+    }
+
+    #[test]
+    fn test_a_long_output_is_folded_until_enter_in_the_transcript() {
+        let mut window = TreeWindow::new(Chat::new(None), Size::new(30, 40));
+        window.type_text(LOG_PROMPT).key("RET");
+        assert!(window.find("▸ 21 more lines").is_some());
+        window.key("S-<tab> RET");
+        assert!(window.find("step 24 of 24 done").is_some());
     }
 }

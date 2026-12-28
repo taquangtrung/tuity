@@ -13,7 +13,8 @@
 <text x="0" y="52" textLength="9" fill="#9399b2">▾</text>
 <text x="18" y="52" textLength="27" fill="#cba6f7" font-weight="bold">src</text>
 <rect x="229" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="243" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">Job&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="243" y="52" textLength="36" fill="#cdd6f4" font-weight="bold">Job&#160;</text>
+<text x="279" y="52" textLength="9" fill="#cdd6f4" font-weight="bold">▲</text>
 <rect x="409" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="52" textLength="162" fill="#cdd6f4" font-weight="bold">State&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="580" y="38" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
@@ -23,58 +24,58 @@
 <rect x="243" y="57" width="585" height="19" fill="#45475a"/>
 <text x="36" y="71" textLength="189" fill="#cdd6f4">main.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="229" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="243" y="71" textLength="162" fill="#cdd6f4">build&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="243" y="71" textLength="162" fill="#cdd6f4">bench&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="414" y="71" textLength="54" fill="#a6e3a1">passed</text>
+<text x="414" y="71" textLength="63" fill="#94e2d5">running</text>
 <rect x="580" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="585" y="71" textLength="72" fill="#cdd6f4">1m&#160;12s&#160;&#160;</text>
+<text x="585" y="71" textLength="72" fill="#cdd6f4">2m&#160;05s&#160;&#160;</text>
 <rect x="661" y="57" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="666" y="71" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="666" y="71" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="18" y="90" textLength="9" fill="#9399b2">▾</text>
 <text x="36" y="90" textLength="54" fill="#cba6f7" font-weight="bold">parser</text>
 <rect x="229" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="234" y="90" textLength="171" fill="#cdd6f4">&#160;test&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="234" y="90" textLength="171" fill="#cdd6f4">&#160;build&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="414" y="90" textLength="54" fill="#a6e3a1">passed</text>
 <rect x="580" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="585" y="90" textLength="72" fill="#cdd6f4">3m&#160;40s&#160;&#160;</text>
+<text x="585" y="90" textLength="72" fill="#cdd6f4">1m&#160;12s&#160;&#160;</text>
 <rect x="661" y="76" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="666" y="90" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="0" y="95" width="216" height="19" fill="#45475a"/>
 <text x="54" y="109" textLength="162" fill="#cdd6f4">lexer.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="229" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="234" y="109" textLength="171" fill="#cdd6f4">&#160;lint&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="234" y="109" textLength="171" fill="#cdd6f4">&#160;docs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="414" y="109" textLength="54" fill="#f38ba8">failed</text>
+<text x="414" y="109" textLength="54" fill="#a6e3a1">passed</text>
 <rect x="580" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="585" y="109" textLength="72" fill="#cdd6f4">0m&#160;18s&#160;&#160;</text>
+<text x="585" y="109" textLength="72" fill="#cdd6f4">0m&#160;51s&#160;&#160;</text>
 <rect x="661" y="95" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="666" y="109" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="666" y="109" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="54" y="128" textLength="171" fill="#cdd6f4">mod.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="229" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="234" y="128" textLength="171" fill="#cdd6f4">&#160;docs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="234" y="128" textLength="171" fill="#cdd6f4">&#160;lint&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="414" y="128" textLength="54" fill="#a6e3a1">passed</text>
+<text x="414" y="128" textLength="54" fill="#f38ba8">failed</text>
 <rect x="580" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="585" y="128" textLength="72" fill="#cdd6f4">0m&#160;51s&#160;&#160;</text>
+<text x="585" y="128" textLength="72" fill="#cdd6f4">0m&#160;18s&#160;&#160;</text>
 <rect x="661" y="114" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="666" y="128" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="666" y="128" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="36" y="147" textLength="189" fill="#cdd6f4">render.rs&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="229" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="234" y="147" textLength="171" fill="#cdd6f4">&#160;bench&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="234" y="147" textLength="171" fill="#cdd6f4">&#160;release&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="414" y="147" textLength="63" fill="#94e2d5">running</text>
+<text x="414" y="147" textLength="162" fill="#cdd6f4">waiting&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="580" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="585" y="147" textLength="72" fill="#cdd6f4">2m&#160;05s&#160;&#160;</text>
 <rect x="661" y="133" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="666" y="147" textLength="162" fill="#cdd6f4">parser&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="666" y="147" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="0" y="166" textLength="9" fill="#9399b2">▸</text>
 <text x="18" y="166" textLength="45" fill="#cba6f7" font-weight="bold">tests</text>
 <rect x="229" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="234" y="166" textLength="171" fill="#cdd6f4">&#160;release&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="234" y="166" textLength="171" fill="#cdd6f4">&#160;test&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <rect x="409" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
-<text x="414" y="166" textLength="162" fill="#cdd6f4">waiting&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="414" y="166" textLength="54" fill="#a6e3a1">passed</text>
 <rect x="580" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
+<text x="585" y="166" textLength="72" fill="#cdd6f4">3m&#160;40s&#160;&#160;</text>
 <rect x="661" y="152" width="1" height="19" fill="#7f849c" shape-rendering="auto"/>
 <text x="666" y="166" textLength="162" fill="#cdd6f4">main&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
 <text x="18" y="185" textLength="108" fill="#cdd6f4">Cargo.toml&#160;&#160;</text>

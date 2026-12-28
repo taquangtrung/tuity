@@ -16,7 +16,9 @@ use tuity::key::{Key, KeyCode, Mods};
 use tuity::runtime::RunOptions;
 use tuity::style::{Color, Rgb, Role, Theme};
 use tuity::testing::{TreeWindow, render_svg};
-use tuity::text::{DiffOptions, Line, SyntaxHighlighter, render_diff_highlighted};
+use tuity::text::{
+    BlockId, DiffOptions, Line, SyntaxHighlighter, Text, Version, render_diff_highlighted,
+};
 use tuity::ui::EventCx;
 use tuity::view::controls::{
     bar_chart, button, checkbox, context_menu, list, picker, picture, progress, rule, select,
@@ -27,7 +29,8 @@ use tuity::view::layout::{Edges, Extent};
 use tuity::view::{App, Element, column, layer, row, run_app, scroll, text};
 use tuity::widgets::{
     Bar, Column, ColumnWidth, ListSource, MarkdownLog, MenuItem, Panes, PickerSource, Segment,
-    Suggestion, TableSource, Toast, Toasts, TreeSource, Trigger,
+    SortOrder, Suggestion, TableSort, TableSource, Toast, Toasts, TranscriptSource, TreeSource,
+    Trigger,
 };
 
 // ========================================================================
@@ -101,6 +104,13 @@ for line in BufReader::new(file).lines() {
 
 [docs]: https://doc.rust-lang.org/std/io/trait.BufRead.html
 ";
+
+/// The command whose output ends the chat, and the lines it shows folded.
+const COMMAND: &str = "$ cargo test";
+const COMMAND_LINES: usize = 2;
+
+/// The tests the command ran.
+const TESTS: usize = 38;
 
 /// The change the diff page shows.
 const DIFF: &str = "\
@@ -211,8 +221,10 @@ struct Gallery {
     highlighter: Arc<SyntaxHighlighter>,
     /// The picture.
     image: Image,
+    /// The rows of the table, and how they are sorted.
+    jobs: Jobs,
     /// The chat's replies.
-    log: MarkdownLog,
+    log: Chat,
     /// Whether the menu is open.
     menu: bool,
     /// What the field holds.
@@ -231,8 +243,19 @@ struct Gallery {
     triggers: [Trigger<'static>; 1],
 }
 
-/// The items of the tree, the table, the list, and the picker.
+/// The replies of the chat, then the output of a command.
+struct Chat(MarkdownLog);
+
+/// The items of the tree, the list, and the picker.
 struct Items;
+
+/// The rows of the table.
+struct Jobs {
+    /// The rows, as sorted.
+    rows: Vec<[&'static str; 4]>,
+    /// The order the header marks.
+    sort: TableSort,
+}
 
 // ========================================================================
 // Gallery Implementations
@@ -263,15 +286,16 @@ impl Gallery {
             ],
             checked: true,
             columns: [
-                Column::new("Job", ColumnWidth::Flex(1)),
-                Column::new("State", ColumnWidth::Flex(1)),
-                Column::new("Took", ColumnWidth::Cells(8)),
-                Column::new("Branch", ColumnWidth::Flex(1)),
+                Column::new("Job", ColumnWidth::Flex(1)).sortable(),
+                Column::new("State", ColumnWidth::Flex(1)).sortable(),
+                Column::new("Took", ColumnWidth::Cells(8)).sortable(),
+                Column::new("Branch", ColumnWidth::Flex(1)).sortable(),
             ],
             draft: (String::new(), 0),
             highlighter,
             image: sphere(),
-            log,
+            jobs: Jobs::sorted(TableSort::next(None, 0)),
+            log: Chat(log),
             menu: false,
             name: "Ada".into(),
             notices,
@@ -283,7 +307,8 @@ impl Gallery {
         }
     }
 
-    /// A streamed reply, an editor, suggestions, and a notice.
+    /// A streamed reply, a folded output, an editor, suggestions, and a
+    /// notice.
     fn chat(&self) -> Element<'_, Self> {
         let replies: Element<'_, Self> = transcript(&self.log).copy_on_select().into();
         let draft: Element<'_, Self> = text_area(&self.draft.0, self.draft.1)
@@ -306,7 +331,11 @@ impl Gallery {
         let line = splitter(Panes::SideBySide).on_move(|app: &mut Self, cells| {
             app.side = app.side.saturating_add_signed(cells).clamp(12, 48);
         });
-        let jobs: Element<'_, Self> = table(&Items, &self.columns).separators(true).into();
+        let jobs: Element<'_, Self> = table(&self.jobs, &self.columns)
+            .separators(true)
+            .sort(Some(self.jobs.sort))
+            .on_sort(|app: &mut Self, sort| app.jobs = Jobs::sorted(sort))
+            .into();
         let commands: Element<'_, Self> = list(&Items).into();
         let panes = row([
             files
@@ -458,6 +487,50 @@ impl App for Gallery {
 }
 
 // ========================================================================
+// Chat Implementations
+// ========================================================================
+
+impl TranscriptSource for Chat {
+    fn len(&self) -> usize {
+        self.0.len() + 1
+    }
+
+    fn id(&self, index: usize) -> BlockId {
+        match index < self.0.len() {
+            true => self.0.id(index),
+            false => BlockId(u64::MAX),
+        }
+    }
+
+    fn version(&self, index: usize) -> Version {
+        match index < self.0.len() {
+            true => self.0.version(index),
+            false => Version(0),
+        }
+    }
+
+    fn build(&self, index: usize, width: u16, theme: &Theme) -> Text {
+        if index < self.0.len() {
+            return self.0.build(index, width, theme);
+        }
+        let command = Line::styled(COMMAND, theme.style(Role::Accent));
+        let ran = (1..=TESTS).map(|test| Line::raw(format!("test case_{test:02} ... ok")));
+        Text::new([command].into_iter().chain(ran).collect())
+    }
+
+    fn gap(&self, index: usize) -> u16 {
+        match index < self.0.len() {
+            true => self.0.gap(index),
+            false => 0,
+        }
+    }
+
+    fn fold_lines(&self, index: usize) -> Option<usize> {
+        (index == self.0.len()).then_some(COMMAND_LINES)
+    }
+}
+
+// ========================================================================
 // Items Implementations
 // ========================================================================
 
@@ -478,23 +551,6 @@ impl PickerSource for Items {
 
     fn label(&self, index: usize) -> &str {
         COMMANDS[index]
-    }
-}
-
-impl TableSource for Items {
-    fn rows(&self) -> usize {
-        JOBS.len()
-    }
-
-    fn cell(&self, row: usize, col: usize, theme: &Theme) -> Line {
-        let cell = JOBS[row][col];
-        let role = match cell {
-            "passed" => Role::Success,
-            "failed" => Role::Error,
-            "running" => Role::Info,
-            _ => Role::Text,
-        };
-        Line::styled(cell, theme.style(role))
     }
 }
 
@@ -520,6 +576,39 @@ impl TreeSource for Items {
 
     fn version(&self) -> u64 {
         0
+    }
+}
+
+// ========================================================================
+// Jobs Implementations
+// ========================================================================
+
+impl Jobs {
+    /// The jobs in the order `sort` asks for.
+    fn sorted(sort: TableSort) -> Self {
+        let mut rows = JOBS.to_vec();
+        rows.sort_by_key(|row| row[sort.column]);
+        if sort.order == SortOrder::Descending {
+            rows.reverse();
+        }
+        Self { rows, sort }
+    }
+}
+
+impl TableSource for Jobs {
+    fn rows(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn cell(&self, row: usize, col: usize, theme: &Theme) -> Line {
+        let cell = self.rows[row][col];
+        let role = match cell {
+            "passed" => Role::Success,
+            "failed" => Role::Error,
+            "running" => Role::Info,
+            _ => Role::Text,
+        };
+        Line::styled(cell, theme.style(role))
     }
 }
 

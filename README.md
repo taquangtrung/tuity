@@ -19,11 +19,11 @@ The benchmark method, its rebuild-every-frame baseline, and how to run it are in
 
 Each picture is drawn by the `gallery` example, in one of the built-in themes.
 
-A streamed Markdown reply, an editor with suggestions, and a notice, in `nord`:
+A streamed Markdown reply, a command's folded output, an editor with suggestions, and a notice, in `nord`:
 
 ![A chat showing a Markdown reply with highlighted code and a table, above an editor offering commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/chat.svg)
 
-A tree, a context menu, a line to drag, a table, a rule, and a list, in `catppuccin`:
+A tree, a context menu, a line to drag, a sorted table, a rule, and a list, in `catppuccin`:
 
 ![A file tree with an open menu beside a table of jobs and a list of commands](https://raw.githubusercontent.com/taquangtrung/tuity/main/docs/images/browse.svg)
 
