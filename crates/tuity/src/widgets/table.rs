@@ -7,7 +7,8 @@
 //! wider than its column is cut at the column's edge, never through a wide
 //! character. The rows move, scroll, activate, and with
 //! [`Table::multi_select`] on toggle, as a [`List`]'s do, and answer with a
-//! [`ListResponse`].
+//! [`ListResponse`]. A click on the title of a [`Column::sortable`] column
+//! asks the app to sort its rows; the table itself never orders them.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use crate::text::Line;
 
 use super::actions::ListAction;
 use super::list::{List, ListResponse};
+use super::text_field::left_press;
 use crate::input::Input;
 use crate::ui::{EventCx, Frame, Lent, Widget, WidgetId};
 
@@ -29,6 +31,13 @@ use crate::ui::{EventCx, Frame, Lent, Widget, WidgetId};
 
 /// The rows the header takes above the rows.
 const HEADER_ROWS: u16 = 1;
+
+/// Drawn after the title of the column the rows are sorted by.
+const ASCENDING_MARK: &str = " ▲";
+const DESCENDING_MARK: &str = " ▼";
+
+/// The columns a sort mark takes.
+const SORT_MARK_WIDTH: u16 = 2;
 
 /// Drawn between two columns when separators are on.
 const SEPARATOR: &str = "│";
@@ -69,10 +78,31 @@ pub enum ColumnWidth {
 pub struct Column {
     /// Where its cells sit.
     align: Align,
+    /// Whether a click on its title asks for the rows sorted by it.
+    sortable: bool,
     /// The title the header shows.
     title: Cow<'static, str>,
     /// How wide it is.
     width: ColumnWidth,
+}
+
+/// Which way rows are sorted.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum SortOrder {
+    /// The least first.
+    #[default]
+    Ascending,
+    /// The greatest first.
+    Descending,
+}
+
+/// The column a table's rows are sorted by, and which way.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TableSort {
+    /// The column's index.
+    pub column: usize,
+    /// Which way.
+    pub order: SortOrder,
 }
 
 /// A virtualized table: a header and the source's rows, with a cursor on
@@ -81,10 +111,14 @@ pub struct Column {
 pub struct Table {
     /// The columns, left to right.
     columns: Vec<Column>,
+    /// Where each column's title was last drawn.
+    header: Vec<Rect>,
     /// The rows under the header: their cursor, scroll, and pointer area.
     rows: List,
     /// Whether a line is drawn between two columns.
     separators: bool,
+    /// How the app sorted the rows, marked in the header.
+    sort: Option<TableSort>,
 }
 
 // ========================================================================
@@ -111,6 +145,7 @@ impl Column {
     pub fn new(title: impl Into<Cow<'static, str>>, width: ColumnWidth) -> Self {
         Self {
             align: Align::Left,
+            sortable: false,
             title: title.into(),
             width,
         }
@@ -121,6 +156,49 @@ impl Column {
     pub fn align(mut self, align: Align) -> Self {
         self.align = align;
         self
+    }
+
+    /// This column asking for the rows sorted by it when its title is
+    /// clicked, with [`ListResponse::SortRequested`].
+    #[must_use]
+    pub fn sortable(mut self) -> Self {
+        self.sortable = true;
+        self
+    }
+}
+
+// ========================================================================
+// TableSort Implementations
+// ========================================================================
+
+impl TableSort {
+    /// What a click on the title of `column` asks for while the rows are
+    /// sorted by `current`: the other way for the same column, else
+    /// ascending.
+    pub fn next(current: Option<Self>, column: usize) -> Self {
+        let ascending = Self {
+            column,
+            order: SortOrder::Ascending,
+        };
+        let order = match current == Some(ascending) {
+            true => SortOrder::Descending,
+            false => SortOrder::Ascending,
+        };
+        Self { column, order }
+    }
+}
+
+// ========================================================================
+// SortOrder Implementations
+// ========================================================================
+
+impl SortOrder {
+    /// What the header shows after the title of a column sorted this way.
+    fn mark(self) -> &'static str {
+        match self {
+            Self::Ascending => ASCENDING_MARK,
+            Self::Descending => DESCENDING_MARK,
+        }
     }
 }
 
@@ -134,8 +212,10 @@ impl Table {
     pub fn new(id: WidgetId, columns: Vec<Column>) -> Self {
         Self {
             columns,
+            header: Vec::new(),
             rows: List::new(id),
             separators: false,
+            sort: None,
         }
     }
 
@@ -168,6 +248,17 @@ impl Table {
     /// Draws a line between two columns, or not.
     pub fn set_separators(&mut self, on: bool) {
         self.separators = on;
+    }
+
+    /// How the header says the rows are sorted.
+    pub fn sort(&self) -> Option<TableSort> {
+        self.sort
+    }
+
+    /// Marks the column the app sorted its rows by, or none. The cursor
+    /// stays on its row number, so move it to follow what it was on.
+    pub fn set_sort(&mut self, sort: Option<TableSort>) {
+        self.sort = sort;
     }
 
     /// This table with multi-select turned on or off, as
@@ -232,9 +323,19 @@ impl Table {
         let spans = self.spans(area);
         let title = theme.style(Role::Title);
         frame.fill(header, title);
-        for (column, span) in self.columns.iter().zip(&spans) {
+        self.header = spans
+            .iter()
+            .map(|span| on_row(*span, header.y).intersection(header))
+            .collect();
+        for (index, (column, span)) in self.columns.iter().zip(&self.header).enumerate() {
             let line = Line::styled(column.title.clone(), title);
-            draw_cell(frame, on_row(*span, header.y), &line, column.align);
+            match self.sort.filter(|sort| sort.column == index) {
+                Some(sort) => {
+                    let mark = Line::styled(sort.order.mark(), title);
+                    draw_sorted_title(frame, *span, &line, &mark, column.align);
+                }
+                None => draw_cell(frame, *span, &line, column.align),
+            }
         }
         if self.separators {
             draw_separators(frame, header, &spans, theme);
@@ -250,6 +351,19 @@ impl Table {
                     draw_separators(frame, row_area, &spans, theme);
                 }
             });
+    }
+
+    /// The order a press of `button` on a sortable column's title asks for.
+    fn sort_requested(&self, input: &Input) -> Option<TableSort> {
+        let Input::PointerButton(button) = input else {
+            return None;
+        };
+        let column = self
+            .header
+            .iter()
+            .position(|span| left_press(button, *span).is_some())?;
+        let sortable = self.columns.get(column)?.sortable;
+        sortable.then(|| TableSort::next(self.sort, column))
     }
 
     /// Each column's cells on the top row of `area`, left to right.
@@ -280,7 +394,13 @@ impl<S: TableSource> Widget for Lent<'_, Table, &S> {
     }
 
     fn handle(&mut self, input: &Input, cx: &mut EventCx<'_>) -> ListResponse {
-        self.widget.rows.handle_rows(self.model.rows(), input, cx)
+        match self.widget.sort_requested(input) {
+            Some(sort) => {
+                cx.request_redraw();
+                ListResponse::SortRequested(sort)
+            }
+            None => self.widget.rows.handle_rows(self.model.rows(), input, cx),
+        }
     }
 
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
@@ -344,6 +464,20 @@ fn draw_cell(frame: &mut Frame<'_>, span: Rect, line: &Line, align: Align) {
         Align::Left | Align::Right => span.x,
     };
     frame.draw_line(Rect::new(x, span.y, span.right() - x, 1), line);
+}
+
+/// Draws `title` and the sort `mark` after it into the one-row `span`, the
+/// title cut so the mark always shows.
+fn draw_sorted_title(frame: &mut Frame<'_>, span: Rect, title: &Line, mark: &Line, align: Align) {
+    let room = span.width.saturating_sub(SORT_MARK_WIDTH);
+    let title_width = u16::try_from(title.width()).unwrap_or(u16::MAX).min(room);
+    let used = match align {
+        Align::Left => title_width,
+        Align::Right => room,
+    };
+    draw_cell(frame, Rect::new(span.x, span.y, room, 1), title, align);
+    let mark_area = Rect::new(span.x + used, span.y, span.width - used, 1);
+    frame.draw_line(mark_area, mark);
 }
 
 /// Draws a separator after every column but the last along `row`.
@@ -454,6 +588,44 @@ mod tests {
             table: Table::new(WidgetId::new("table"), columns()),
         };
         TestWindow::new(app, SCREEN)
+    }
+
+    #[test]
+    fn test_a_click_on_a_sortable_title_asks_for_its_order_and_again_for_the_other() {
+        let mut window = window();
+        let columns = columns().into_iter().map(Column::sortable).collect();
+        window.app_mut().table.set_columns(columns);
+        window.click(Point::new(19, 0));
+        let ascending = TableSort {
+            column: 1,
+            order: SortOrder::Ascending,
+        };
+        let asked = Some(ListResponse::SortRequested(ascending));
+        assert_eq!(window.app().response, asked);
+        window.app_mut().table.set_sort(Some(ascending));
+        window.click(Point::new(19, 0));
+        let descending = TableSort {
+            order: SortOrder::Descending,
+            ..ascending
+        };
+        let asked = Some(ListResponse::SortRequested(descending));
+        assert_eq!(window.app().response, asked);
+        assert_eq!(window.rows()[0], format!("{:<17}N ▲", "Name"));
+    }
+
+    #[test]
+    fn test_the_sort_mark_shows_in_a_column_too_narrow_for_its_title() {
+        let columns = vec![
+            Column::new("Moons", ColumnWidth::Cells(5)),
+            Column::new("X", ColumnWidth::Flex(1)),
+        ];
+        let mut table = Table::new(WidgetId::new("table"), columns);
+        table.set_sort(Some(TableSort {
+            column: 0,
+            order: SortOrder::Descending,
+        }));
+        let shown = rows_of(&mut table, &Fixed(Vec::new()), Size::new(8, 1));
+        assert_eq!(shown, ["Moo ▼X"]);
     }
 
     /// The rows `table` lent `source` draws on a screen of `size`, trailing

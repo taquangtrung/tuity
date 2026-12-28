@@ -53,7 +53,7 @@ pub use spinner::{SPINNER_INTERVAL, Spinner};
 pub use splitter::{Panes, Splitter, SplitterResponse};
 pub use status_line::{Segment, StatusLine};
 pub use suggest::{Replacement, Suggest, SuggestResponse, Suggestion, Trigger};
-pub use table::{Align, Column, ColumnWidth, Table, TableSource};
+pub use table::{Align, Column, ColumnWidth, SortOrder, Table, TableSort, TableSource};
 pub use tabs::{Tabs, TabsResponse};
 pub use text_area::TextArea;
 pub use text_field::{TextField, TextResponse};

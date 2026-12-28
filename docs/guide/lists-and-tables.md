@@ -126,6 +126,29 @@ assert_eq!(table.state().selected().collect::<Vec<_>>(), [2]);
 
 The rows take the same input as a list's and return the same `ListResponse`. `set_columns` changes the columns between frames.
 
+### Sorting by a column
+
+A column made with `.sortable()` asks for its order when its title is clicked. The response is `ListResponse::SortRequested(sort)`: the column, and ascending first, then descending. The table never orders rows itself, so the app sorts its data and calls `set_sort(Some(sort))`, which marks the title with `▲` or `▼`.
+
+```rust
+use tuity::widgets::{ListResponse, SortOrder, Table};
+
+/// Sorts `rows` as a click on the header asked.
+fn sort(table: &mut Table, rows: &mut [(String, u16)], response: ListResponse) {
+    let ListResponse::SortRequested(sort) = response else { return };
+    match sort.column {
+        0 => rows.sort_by(|a, b| a.0.cmp(&b.0)),
+        _ => rows.sort_by_key(|row| row.1),
+    }
+    if sort.order == SortOrder::Descending {
+        rows.reverse();
+    }
+    table.set_sort(Some(sort));
+}
+```
+
+The cursor stays on its row number. To keep it on the same item, find the item's new row and set it with `state_mut().set_cursor(row)`.
+
 ## Tree
 
 A [`Tree`] shows items inside items, and only what is open is ever asked for. The app implements [`TreeSource`], which knows each item by a number of the app's own: the items inside one, whether one can be opened, the line it shows, and a `version` to change whenever items come, go, or move.

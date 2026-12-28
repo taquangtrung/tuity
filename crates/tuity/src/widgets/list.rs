@@ -19,6 +19,7 @@ use crate::text::Line;
 
 use super::actions::ListAction;
 use super::bindings::Bindings;
+use super::table::TableSort;
 use super::text_field::{DOUBLE_CLICK, left_press};
 use crate::input::Input;
 use crate::ui::{EventCx, Frame, Lent, Response, Widget, WidgetId};
@@ -76,6 +77,9 @@ pub enum ListResponse {
     Ignored,
     /// The cursor moved, the list scrolled, or a range selection changed.
     Moved,
+    /// A click on a column title of a [`Table`](super::Table) asked for its
+    /// rows in this order; a list never answers it.
+    SortRequested(TableSort),
     /// Space or Ctrl+click selected or deselected the row at this index.
     Toggled(usize),
 }

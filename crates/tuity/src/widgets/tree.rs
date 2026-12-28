@@ -287,7 +287,7 @@ impl<S: TreeSource> Widget for Lent<'_, Tree, &S> {
                 Some(row) => TreeResponse::Activated(row.node),
                 None => TreeResponse::Ignored,
             },
-            ListResponse::Ignored => TreeResponse::Ignored,
+            ListResponse::Ignored | ListResponse::SortRequested(_) => TreeResponse::Ignored,
             ListResponse::Moved | ListResponse::Toggled(_) => TreeResponse::Moved,
         }
     }
