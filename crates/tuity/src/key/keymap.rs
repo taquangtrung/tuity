@@ -64,6 +64,7 @@ pub struct PendingKeys {
 
 /// What [`PendingKeys::press`] made of a key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct KeyPress<A> {
     /// The pending keys the key did not continue, first pressed first, for
     /// the widget to treat as keys bound to nothing (an editor types them);

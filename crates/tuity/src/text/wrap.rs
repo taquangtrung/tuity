@@ -31,6 +31,7 @@ pub struct TextLayout {
 
 /// One visual row: a byte range of one flattened source line and its width.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct LayoutRow {
     /// The source line the row belongs to.
     pub line: usize,

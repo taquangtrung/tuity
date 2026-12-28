@@ -26,7 +26,7 @@ pub struct LinkId(u64);
 
 /// The URLs of the links drawn in one frame, by id.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LinkTable {
+pub(crate) struct LinkTable {
     /// Each link's URL.
     urls: HashMap<LinkId, String>,
 }
@@ -56,24 +56,24 @@ impl LinkId {
 
 impl LinkTable {
     /// An empty table.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Adds `url` and returns its id; adding it again returns the same id.
     /// A URL whose hash another URL took gets the next free id, so a crafted
     /// collision cannot make a cell open another URL than its own.
-    pub fn insert(&mut self, url: &str) -> LinkId {
+    pub(crate) fn insert(&mut self, url: &str) -> LinkId {
         self.insert_at(LinkId::new(url), url)
     }
 
     /// The URL of `id`, if it was added.
-    pub fn url(&self, id: LinkId) -> Option<&str> {
+    pub(crate) fn url(&self, id: LinkId) -> Option<&str> {
         self.urls.get(&id).map(String::as_str)
     }
 
     /// Drops every link.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.urls.clear();
     }
 

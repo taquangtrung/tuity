@@ -95,6 +95,7 @@ pub struct Transcript {
 
 /// Where a cell of the transcript falls in its text.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct BlockHit {
     /// The block's id.
     pub block: BlockId,
@@ -109,6 +110,7 @@ pub struct BlockHit {
 
 /// A block folded or unfolded by the user.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct BlockFold {
     /// The block's id.
     pub block: BlockId,

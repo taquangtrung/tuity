@@ -12,6 +12,7 @@ use crate::text::LineOffset;
 
 /// A selection from where the press was to where the pointer is.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct Selection {
     /// Where the selection started.
     pub anchor: TextPosition,

@@ -369,7 +369,7 @@ impl Gallery {
             select(&REGIONS, &self.region).on_change(|app: &mut Self, region| app.region = region);
         let news = checkbox("Send me the news", self.checked)
             .on_change(|app: &mut Self, on| app.checked = on);
-        let secret = text_field("correct horse").masked();
+        let secret = text_field("correct horse").masked(true);
         let fields = column([
             Element::from(name).bordered("Name"),
             Element::from(secret).bordered("Password"),

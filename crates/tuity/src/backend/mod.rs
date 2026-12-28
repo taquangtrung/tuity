@@ -29,4 +29,5 @@ pub use session::{
 };
 pub use surface::Surface;
 
+#[doc(no_inline)]
 pub use crate::input::{ButtonInput, Input, PointerButton, PointerMove, WheelInput};

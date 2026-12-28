@@ -90,7 +90,7 @@ impl App for Form {
             labelled(
                 "Password",
                 text_field(&self.password)
-                    .masked()
+                    .masked(true)
                     .on_change(|form: &mut Self, password| form.password = password)
                     .on_submit(Self::sign_up),
             ),

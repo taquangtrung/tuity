@@ -160,7 +160,7 @@ Each control is a thin wrapper over a widget of the low-level tier, in `tuity::v
 | `button(label)` | a label in brackets | `on_press` |
 | `checkbox(label, checked)` | a box and a label | `on_change(bool)` |
 | `select(options, chosen)` | the chosen value; opens a list | `on_change(T)` |
-| `text_field(value)` | one line, `.masked()` for a password | `on_change(String)`, `on_submit` |
+| `text_field(value)` | one line, `.masked(true)` for a password | `on_change(String)`, `on_submit` |
 | `tabs(titles, selected)` | a row of titles, one selected | `on_select(index)` |
 | `text_area(value, version)` | lines that grow to `.max_rows(n)`, a `.placeholder(hint)` while empty, `.highlight(highlighter, language)`, `.suggest(&triggers)` | `on_change(String)`, `on_submit` |
 | `picker(source)` | a fuzzy search over a lent source | `on_choose(index)`, `on_cancel` |

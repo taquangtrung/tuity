@@ -88,9 +88,9 @@ impl FilePicker {
 
     /// This picker asking for a folder, showing no files.
     #[must_use]
-    pub fn folders(mut self) -> Self {
+    pub fn only_folders(mut self) -> Self {
         self.picks_folder = true;
-        self.files = self.files.with_only_folders();
+        self.files = self.files.only_folders();
         self
     }
 
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn test_a_folder_picker_shows_folders_and_enter_chooses_one() {
         let scratch = Scratch::new("folders");
-        let picker = FilePicker::new(WidgetId::new("p"), &scratch.0).folders();
+        let picker = FilePicker::new(WidgetId::new("p"), &scratch.0).only_folders();
         let mut window = window(picker);
         assert_eq!(rows(&window), ["▸ inner"]);
         window.key("<right>").key("<down>").key("RET");

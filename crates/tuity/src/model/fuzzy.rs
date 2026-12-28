@@ -64,6 +64,7 @@ const UNREACHED: i32 = i32::MIN / 2;
 
 /// How well a query matched a text.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct FuzzyMatch {
     /// The matched characters, as char indices into the text, ascending
     /// and without repeats.

@@ -118,7 +118,7 @@ impl App for Browser {
                 .clamp(LEAST_SIDE, MOST_SIDE);
         });
         let picker = file_picker(self.files.root())
-            .folders()
+            .only_folders()
             .on_choose(|app: &mut Self, folder| {
                 app.files.set_root(folder);
                 app.asking = false;

@@ -35,6 +35,7 @@ pub struct Text {
 
 /// One line of styled text, with no newline in it.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct Line {
     /// The style of the cells after its text, to the right edge of each row
     /// it wraps to, or `None` to leave them as they are. Never copied.
@@ -62,6 +63,7 @@ pub struct Prefix {
 
 /// A run of text in one style, optionally a hyperlink.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct Span {
     /// The text.
     pub content: Cow<'static, str>,

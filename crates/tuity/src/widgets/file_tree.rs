@@ -88,7 +88,7 @@ impl FileTree {
 
     /// This tree showing folders only.
     #[must_use]
-    pub fn with_only_folders(mut self) -> Self {
+    pub fn only_folders(mut self) -> Self {
         self.only_folders = true;
         self
     }

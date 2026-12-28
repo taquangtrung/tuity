@@ -18,4 +18,5 @@ mod store;
 pub use app::{App, Update, ViewApp, run_app};
 pub use control::{Callback, Calls, Control};
 pub use element::{Element, Layer, column, layer, row, scroll, text};
+#[doc(hidden)]
 pub use store::{Handled, Store};

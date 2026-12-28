@@ -421,6 +421,7 @@ impl<'a> Frame<'a> {
     }
 
     /// Ends the frame: copies the overlay's drawn cells onto the base.
+    #[doc(hidden)]
     pub fn finish(self) {
         self.overlay.composite(self.base);
     }

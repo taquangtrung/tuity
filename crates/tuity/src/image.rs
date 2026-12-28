@@ -1,4 +1,4 @@
-//! [`Image`]: a picture's pixels, shared by every copy, and [`Placement`],
+//! [`Image`]: a picture's pixels, shared by every copy, and `Placement`,
 //! where a frame shows one.
 //!
 //! A frame always draws a picture as cells too, two pixels in each, so it
@@ -84,7 +84,7 @@ pub enum ImageError {
 
 /// Where a frame shows an [`Image`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Placement {
+pub(crate) struct Placement {
     /// The cells of the screen it shows in, cut to what is in sight.
     pub(crate) area: Rect,
     /// What was drawn in those cells, row after row, to tell which are still

@@ -73,12 +73,12 @@ pub struct Picker {
 }
 
 /// What a picker's matches were last filtered from: when the query, the
-/// source's generation, and its length are all the same, the matches still
+/// source's version, and its length are all the same, the matches still
 /// hold and are not scored again.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct FilterKey {
-    /// The source's [`PickerSource::generation`].
-    generation: u64,
+    /// The source's [`PickerSource::version`].
+    version: u64,
     /// The source's length.
     len: usize,
     /// The query.
@@ -133,10 +133,10 @@ pub trait PickerSource {
     /// A number that changes whenever the labels change. The picker keeps
     /// its matches until the query, this, or [`len`](Self::len) changes,
     /// so any change that keeps the length, an item changed in place or
-    /// one removed as another is added, must return a new generation, say
+    /// one removed as another is added, must return a new version, say
     /// by counting its changes. The default, always 0, suits only a source
     /// that is append-only or whose every change alters its length.
-    fn generation(&self) -> u64 {
+    fn version(&self) -> u64 {
         0
     }
 }
@@ -377,7 +377,7 @@ impl Picker {
     /// What the matches of `source` for the query would be filtered from.
     fn filter_key<S: PickerSource>(&self, source: &S) -> FilterKey {
         FilterKey {
-            generation: source.generation(),
+            version: source.version(),
             len: source.len(),
             query: self.query().to_owned(),
         }
@@ -486,10 +486,10 @@ mod tests {
     }
 
     /// Items named by fixed strings that count the labels read and report
-    /// a generation the test sets.
+    /// a version the test sets.
     struct Counted {
-        /// The generation reported.
-        generation: Cell<u64>,
+        /// The version reported.
+        version: Cell<u64>,
         /// The labels read so far.
         reads: Cell<usize>,
         /// The labels.
@@ -506,8 +506,8 @@ mod tests {
             self.names[index]
         }
 
-        fn generation(&self) -> u64 {
-            self.generation.get()
+        fn version(&self) -> u64 {
+            self.version.get()
         }
     }
 
@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn test_a_second_draw_with_nothing_changed_reads_only_the_drawn_labels() {
         let source = Counted {
-            generation: Cell::new(0),
+            version: Cell::new(0),
             reads: Cell::new(0),
             names: vec!["apple", "apricot", "banana", "avocado", "cherry"],
         };
@@ -612,16 +612,16 @@ mod tests {
         let all = source.names.len();
         assert_eq!(reads_for_draw(&mut picker, &source, size), all + drawn);
         assert_eq!(reads_for_draw(&mut picker, &source, size), drawn);
-        source.generation.set(1);
+        source.version.set(1);
         assert_eq!(
             reads_for_draw(&mut picker, &source, size),
             all + drawn,
-            "a new generation filters again"
+            "a new version filters again"
         );
     }
 
     #[test]
-    fn test_a_source_changing_length_without_a_generation_is_filtered_again() {
+    fn test_a_source_changing_length_without_a_version_is_filtered_again() {
         let mut picker = Picker::new(WidgetId::new("picker"));
         let size = Size::new(10, 4);
         assert_eq!(rows(&mut picker, &Names(vec!["a"]), size)[1], "a");

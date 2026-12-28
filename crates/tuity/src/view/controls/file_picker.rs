@@ -32,7 +32,7 @@ pub struct FilePickerControl<A> {
 impl<A> FilePickerControl<A> {
     /// Asks for a folder, showing no files.
     #[must_use]
-    pub fn folders(mut self) -> Self {
+    pub fn only_folders(mut self) -> Self {
         self.picks_folder = true;
         self
     }
@@ -58,7 +58,7 @@ impl<A: 'static> Control<A> for FilePickerControl<A> {
     fn create(&self, id: WidgetId) -> FilePicker {
         let picker = FilePicker::new(id, &self.folder);
         match self.picks_folder {
-            true => picker.folders(),
+            true => picker.only_folders(),
             false => picker,
         }
     }

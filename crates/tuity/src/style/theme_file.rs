@@ -136,6 +136,7 @@ static FILES: LazyLock<Vec<(&str, Theme)>> = LazyLock::new(|| {
 /// Why a text is no [`Theme`], and where.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 #[error("line {line}: {problem}")]
+#[non_exhaustive]
 pub struct ThemeError {
     /// The line, the first being 1.
     pub line: usize,

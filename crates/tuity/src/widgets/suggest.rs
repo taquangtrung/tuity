@@ -108,6 +108,7 @@ pub enum SuggestResponse {
 
 /// A change to the text of the editor.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Replacement {
     /// The bytes replaced.
     pub range: Range<usize>,

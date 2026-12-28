@@ -67,7 +67,7 @@
 - Add `context_menu` and `spinner` to the view tier.
 - Add `App::button`, for mouse buttons no element used, and `Control::dismissed`, for a popover closed by a press outside.
 - Add `right_click` to `TestWindow` and `TreeWindow`.
-- Add `set_items` and `set_keymap` to `ContextMenu`, and `set_root` and `with_only_folders` to `FileTree`.
+- Add `set_items` and `set_keymap` to `ContextMenu`, and `set_root` and `only_folders` to `FileTree`.
 - Add `EventCx::suspend`, to lend the terminal to an editor or a shell, and `Driver::suspend` for async apps.
 - Add `stop_process`, to stop an app on Ctrl+Z until the shell continues it.
 - Add `wants_suspend` and `run_suspended` to `TestWindow`.
@@ -84,6 +84,10 @@
 - Fix a copied transcript selection holding the old text of a block changed off screen.
 - Fix copied Markdown holding quote bars, indents, and the line breaks of wrapped rows.
 - Fix a click beside a link counting as a click on it.
+- **Breaking:** Rename `PickerSource::generation` to `version`, as in `TreeSource`.
+- **Breaking:** Take a `bool` in `masked` on the view tier's text field, as the widget does.
+- **Breaking:** Move `style::link::LinkId` to `style::LinkId`, and make `LinkTable` private.
+- **Breaking:** Mark `Style`, `Line`, `Span`, `Cell`, and what widgets report `#[non_exhaustive]`: use their constructors.
 
 ## [0.0.1] - 2026-12-22
 

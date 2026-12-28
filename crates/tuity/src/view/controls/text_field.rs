@@ -66,10 +66,10 @@ impl<'a, A> TextFieldControl<'a, A> {
         self
     }
 
-    /// Shows a dot per character, for a password.
+    /// Shows a dot per character when `mask`, for a password.
     #[must_use]
-    pub fn masked(mut self) -> Self {
-        self.masked = true;
+    pub fn masked(mut self, mask: bool) -> Self {
+        self.masked = mask;
         self
     }
 }
@@ -161,12 +161,10 @@ mod tests {
 
     impl App for Login {
         fn view(&self) -> Element<'_, Self> {
-            let field =
-                text_field(&self.password).on_change(|app: &mut Self, value| app.password = value);
-            match self.shown {
-                true => field.into(),
-                false => field.masked().into(),
-            }
+            text_field(&self.password)
+                .on_change(|app: &mut Self, value| app.password = value)
+                .masked(!self.shown)
+                .into()
         }
     }
 

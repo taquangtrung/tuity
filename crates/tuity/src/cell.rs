@@ -50,6 +50,7 @@ pub struct CellBuffer {
 /// One grid cell: the cluster drawn in it, its style, and its part in
 /// double-width layout. The default cell is a blank with no style.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct Cell {
     /// How the cell is drawn.
     pub style: Style,
@@ -106,6 +107,7 @@ pub enum CursorShape {
 
 /// A run of changed cells on one row, left to right.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Run<'a> {
     /// The cells, the first at `x`.
     pub cells: &'a [Cell],

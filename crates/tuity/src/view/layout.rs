@@ -50,6 +50,7 @@ const DEFAULT_FLEX: u16 = 1;
 
 /// The direction children are stacked in.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[doc(hidden)]
 pub enum Axis {
     /// Top to bottom.
     #[default]
@@ -111,6 +112,7 @@ pub struct LayoutStyle {
 // ========================================================================
 
 /// What [`place`] asks of each child's content.
+#[doc(hidden)]
 pub trait Measure {
     /// The rows child `index` needs at `width`.
     fn rows(&self, index: usize, width: u16) -> usize;
@@ -214,6 +216,7 @@ impl<F: Fn(usize, u16) -> usize> Measure for F {
 
 /// The rects of `children` stacked along `axis` inside `area`, `gap` cells
 /// apart, by the rules in the module docs.
+#[doc(hidden)]
 pub fn place(
     axis: Axis,
     area: Rect,
@@ -245,6 +248,7 @@ pub fn place(
 /// apart: a column's children's heights and gaps summed, a row's tallest
 /// child at the width the row gives it. Flex and percent heights count as
 /// their content in a column, which has no height to share yet.
+#[doc(hidden)]
 pub fn content_rows(
     axis: Axis,
     width: u16,

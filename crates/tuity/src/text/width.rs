@@ -27,6 +27,7 @@ const MAX_CLUSTER_WIDTH: usize = 2;
 
 /// One grapheme cluster of a string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Cluster<'a> {
     /// Where the cluster starts in the string, in bytes.
     pub offset: usize,

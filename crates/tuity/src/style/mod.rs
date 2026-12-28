@@ -4,18 +4,18 @@
 //! A [`Style`] leaves any field unset that it does not care about, so
 //! [`Style::patch`] can lay one style over another: the span's style over
 //! its line's, a selection over a span. A hyperlink is a [`LinkId`] naming
-//! a URL in the frame's [`LinkTable`](link::LinkTable).
+//! a URL in the frame's link table.
 //!
 //! A [`Theme`] names one style per semantic [`Role`], so widgets ask for a
 //! role, never a colour.
 
-pub mod link;
+pub(crate) mod link;
 mod theme;
 mod theme_file;
 
 use std::ops::{BitAnd, BitOr, BitOrAssign};
 
-use self::link::LinkId;
+pub use self::link::LinkId;
 pub use self::theme::{Role, RoleStyles, Theme};
 pub use self::theme_file::{ThemeError, ThemeProblem};
 
@@ -81,6 +81,7 @@ const ANSI_16: [Rgb; 16] = [
 /// A cell's colours, attributes, and underline. `None` fields are unset:
 /// they take whatever the style is patched over, or the terminal's default.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub struct Style {
     /// The on-or-off attributes; patching adds to them.
     pub attributes: Attributes,
